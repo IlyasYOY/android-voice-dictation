@@ -8,7 +8,7 @@ import android.os.SystemClock
 import kotlin.math.*
 import io.github.ilyasyoy.voicedictation.audio.*
 
-internal enum class CurrentVisual { IDLE, CONNECTING, RECORDING, PROCESSING, ATTENTION, ERROR }
+internal enum class CurrentVisual { IDLE, CONNECTING, RECORDING, PROCESSING, EDITING, ATTENTION, ERROR }
 
 /** Shared state palette and PCM-reactive shape. No microphone, network, or PCM ownership here. */
 internal class CurrentDrawable : Drawable(), Animatable {
@@ -38,6 +38,8 @@ internal class CurrentDrawable : Drawable(), Animatable {
     private var ink = SoftCurrentPalette.ink(CurrentVisual.IDLE)
     private var previousInk = ink
     private var pigmentProgress = 1f
+    private var editMix = 0f
+    private var editSeconds = 0f
     private val xs=FloatArray(72)
     private val ys=FloatArray(72)
     private val frame = object : Runnable {
@@ -58,6 +60,7 @@ internal class CurrentDrawable : Drawable(), Animatable {
             val target = when (visual) {
                 CurrentVisual.RECORDING -> .12f
                 CurrentVisual.PROCESSING -> .48f
+                CurrentVisual.EDITING -> .12f
                 CurrentVisual.CONNECTING -> .28f
                 else -> .12f
             }
@@ -72,11 +75,22 @@ internal class CurrentDrawable : Drawable(), Animatable {
             freshness = voice.freshness(nowNanos)
             voicePhase += dt * (voice.loudness.safeUnit() * freshness * 7.0)
             phase += dt * (.28 + energy * 3.4)
+            if (visual == CurrentVisual.EDITING) {
+                editMix = (editMix + dt / .28f).coerceAtMost(1f)
+                editSeconds = (editSeconds + dt).coerceAtMost(2f)
+            } else {
+                editMix = (editMix - dt / .18f).coerceAtLeast(0f)
+                if (editMix == 0f) editSeconds = 0f
+            }
         } else {
             voice = VoiceLevels.Silence; freshness = 0f
-            // Reduced motion still communicates the actual state through a static, distinct palette.
-            settlePigment()
+            settleMotion()
         }
+    }
+    private fun settleMotion() {
+        settlePigment()
+        editMix = if (visual == CurrentVisual.EDITING) 1f else 0f
+        editSeconds = if (visual == CurrentVisual.EDITING) 2f else 0f
     }
     private fun settlePigment() {
         SoftCurrentPalette.layers(visual).copyInto(colors)
@@ -94,7 +108,7 @@ internal class CurrentDrawable : Drawable(), Animatable {
         return Color.argb(channel(24),channel(16),channel(8),channel(0))
     }
     override fun draw(canvas: Canvas) {
-        if (!ValueAnimator.areAnimatorsEnabled()) { voice = VoiceLevels.Silence; freshness = 0f; settlePigment() }
+        if (!ValueAnimator.areAnimatorsEnabled()) { voice = VoiceLevels.Silence; freshness = 0f; settleMotion() }
         val w = min(bounds.width(), bounds.height()).toFloat()
         val x = bounds.exactCenterX(); val y = bounds.exactCenterY()
         paint.style = Paint.Style.FILL
@@ -123,8 +137,10 @@ internal class CurrentDrawable : Drawable(), Animatable {
         paint.shader = null
         paint.color = ink
         paint.alpha = opacity; paint.style = Paint.Style.STROKE; paint.strokeCap = Paint.Cap.ROUND
+        val reveal = editMix * editMix * (3f - 2f * editMix)
+        paint.alpha = (opacity * (1f - reveal)).toInt()
         paint.strokeWidth = max(1f,w*.006f)
-        repeat(4) { line ->
+        if (reveal < 1f) repeat(4) { line ->
             path.reset()
             for (i in 0..64) {
                 val t=i/64f
@@ -133,6 +149,30 @@ internal class CurrentDrawable : Drawable(), Animatable {
                 if (i==0) path.moveTo(px,py.toFloat()) else path.lineTo(px,py.toFloat())
             }
             canvas.drawPath(path,paint)
+        }
+        if (reveal > 0f) drawEditingLines(canvas, x, y, w, reveal)
+    }
+
+    private fun drawEditingLines(canvas: Canvas, x: Float, y: Float, w: Float, reveal: Float) {
+        val alignment = ((editSeconds - .20f) / .58f).coerceIn(0f, 1f)
+        val settle = alignment * alignment * (3f - 2f * alignment)
+        val pulse = if (editSeconds < .78f) 1f else .94f + .06f * sin(phase * 3.2).toFloat()
+        paint.strokeWidth = max(1.3f, w * .027f)
+        repeat(3) { row ->
+            val stagger = (1f - settle) * (row - 1) * w * .048f
+            val left = x - w * .19f + stagger
+            val right = x + w * (if (row == 2) .115f else .19f) - stagger * (if (row == 1) 1.4f else .5f)
+            val lineY = y + (row - 1) * w * .122f
+            paint.color = ink
+            paint.alpha = (opacity * reveal * pulse).toInt()
+            canvas.drawLine(left, lineY, right, lineY, paint)
+            val sweep = (editSeconds - .22f) / .56f
+            if (sweep > 0f && sweep < 1f) {
+                val at = left + (right - left) * sweep
+                paint.color = blend(ink, SoftCurrentPalette.Surface, .62f)
+                paint.alpha = (opacity * reveal * sin(PI * sweep).toFloat()).toInt()
+                canvas.drawLine(max(left, at - w * .04f), lineY, min(right, at + w * .04f), lineY, paint)
+            }
         }
     }
     override fun setAlpha(alpha: Int) { opacity=alpha; invalidateSelf() }
