@@ -13,6 +13,8 @@ interface RecordingRetention {
     fun beginSession() = Unit
     fun stopped(audio:File,seconds:Int) = Unit
     fun receivedText(audio:File):String? = null
+    fun receivedIsOnDevice(audio: File): Boolean = false
+    fun completedOnDevice(audio: File, transcript: String) = completed(audio, transcript)
     fun beforeUpload(audio: File)
     fun completed(audio: File, transcript: String)
     fun failed(audio: File, problem: Problem)
@@ -69,6 +71,7 @@ internal class StoredRecordingRetention(private val open: () -> RecordingReposit
     override fun beginSession() = checkCapacity()
     override fun stopped(audio:File,seconds:Int) = stored {repository.duration(audio,seconds)}
     override fun receivedText(audio:File):String? = stored {repository.record(audio)?.let {repository.receivedText(it.id)}}
+    override fun receivedIsOnDevice(audio: File) = stored { repository.record(audio)?.let { repository.receivedIsOnDevice(it.id) } == true }
     override fun restoreDraft():String? = if(mainDraft)stored {
         val restored=repository.savedDraft(io.github.ilyasyoy.voicedictation.data.RecordingTextSlot.MAIN)
         sourceId=restored.sourceId;restored.text
@@ -85,9 +88,11 @@ internal class StoredRecordingRetention(private val open: () -> RecordingReposit
         check(audio !in attempts)
         attempts[audio] = checkNotNull(repository.beginUpload(audio))
     }
-    override fun completed(audio: File, transcript: String) = stored {
+    override fun completed(audio: File, transcript: String) = finish(audio, transcript, false)
+    override fun completedOnDevice(audio: File, transcript: String) = finish(audio, transcript, true)
+    private fun finish(audio: File, transcript: String, onDevice: Boolean) = stored {
         val token = checkNotNull(attempts[audio])
-        check(repository.complete(token, transcript, protectResult = true))
+        check(repository.complete(token, transcript, protectResult = true, onDevice = onDevice))
         sourceId=token.id
         attempts.remove(audio)
         Unit

@@ -1,2 +1,3 @@
-# App-specific rules belong here once integrations need them.
-# Do not keep entire packages preemptively.
+
+# JNI reads fields by their original Kotlin/JVM names, including model configs.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

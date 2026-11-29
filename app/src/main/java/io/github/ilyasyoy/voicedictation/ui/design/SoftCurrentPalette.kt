@@ -21,15 +21,20 @@ internal object SoftCurrentPalette {
     val ProcessingLayers = intArrayOf(0xFFA56B00.toInt(),0xFFB97D00.toInt(),0xFFCA9009.toInt(),
         0xFFD99F18.toInt(),0xFFE5AE2C.toInt(),0xFFF0BD45.toInt())
 
+    val OnDeviceLayers = intArrayOf(0xFF348D7A.toInt(), 0xFF449D8A.toInt(), 0xFF58AE9B.toInt(),
+        0xFF6CBCAB.toInt(), 0xFF84CFC0.toInt(), 0xFF9ADCCE.toInt())
+
     fun layers(visual: CurrentVisual): IntArray = when (visual) {
         CurrentVisual.RECORDING -> Layers
         CurrentVisual.CONNECTING, CurrentVisual.PROCESSING, CurrentVisual.EDITING -> ProcessingLayers
+        CurrentVisual.ON_DEVICE -> OnDeviceLayers
         CurrentVisual.ERROR -> ErrorLayers
         else -> NeutralLayers
     }
     fun ink(visual: CurrentVisual): Int = when (visual) {
         CurrentVisual.RECORDING -> 0xFF281043.toInt()
         CurrentVisual.CONNECTING, CurrentVisual.PROCESSING, CurrentVisual.EDITING -> 0xFF493000.toInt()
+        CurrentVisual.ON_DEVICE -> 0xFF153932.toInt()
         CurrentVisual.ERROR -> 0xFF4B0713.toInt()
         else -> 0xFF403B49.toInt()
     }

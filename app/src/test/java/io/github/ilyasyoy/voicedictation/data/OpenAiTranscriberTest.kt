@@ -74,6 +74,13 @@ class OpenAiTranscriberTest {
         }
         assertEquals(6, server.requestCount)
     }
+    @Test fun `allowlisted unavailability discards the rest of the provider error`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(403).setBody(
+            """{"error":{"code":"unsupported_country_region_territory","message":"private body"}}"""))
+        try { api.transcribe(audio, "key"); fail() }
+        catch (e: ApiFailure) { assertEquals(403, e.status); assertTrue(e.unavailable); assertNull(e.message) }
+        assertEquals(1, server.requestCount)
+    }
     @Test fun `rejects empty malformed and incorrectly typed text`() = runBlocking {
         for (body in listOf("{}", "{\"text\":\"   \"}", "not json", "{\"text\":42}", "")) {
             server.enqueue(MockResponse().setBody(body))

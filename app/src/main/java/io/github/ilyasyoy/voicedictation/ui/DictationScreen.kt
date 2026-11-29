@@ -50,6 +50,7 @@ fun DictationScreen(
     textModelList: io.github.ilyasyoy.voicedictation.data.TextModelListState = io.github.ilyasyoy.voicedictation.data.TextModelListState(),
     onRefreshTextModels: (() -> Unit)? = null,
     onOpenBilling: () -> Boolean = { false },
+    offlineSettingsRequest: Int = 0,
 ) {
     val capacityFull = state.capacityBlocked
     val focus = LocalFocusManager.current
@@ -60,6 +61,7 @@ fun DictationScreen(
     // session must never leave an old control panel open for the next recording.
     var controlsOpen by remember(state.audioBusy) { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    LaunchedEffect(offlineSettingsRequest) { if (offlineSettingsRequest > 0) settingsOpen = true }
     LaunchedEffect(settingsOpen) { scroll.scrollTo(0); onSettingsVisibilityChanged(settingsOpen) }
     DisposableEffect(Unit) { onDispose { onSettingsVisibilityChanged(false) } }
     BackHandler(settingsOpen) { settingsOpen = false }
@@ -103,6 +105,7 @@ fun DictationScreen(
                     }
                 }
                 if (settingsOpen) {
+                    OfflineModelSettings(!state.audioBusy)
                     if (onSaveTextProcessing != null) TextProcessingSettingsCard(textProcessingSettings, !state.busy, onSaveTextProcessing, textModelList, onRefreshTextModels)
                     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -168,9 +171,9 @@ fun DictationScreen(
                 val cancelLabel = stringResource(R.string.floating_cancel)
                 val cancelDescription = stringResource(if (state.phase == Phase.PROCESSING) R.string.text_processing_cancel else R.string.cancel)
                 val cancel: () -> Unit = { controlsOpen = false; onCancel() }
-                CurrentControl(stringResource(if (recording) R.string.stop else if (processing) R.string.current_processing else R.string.record),
+                CurrentControl(stringResource(if (recording) R.string.stop else if (processing && state.onDevice) R.string.offline_source_description else if (processing) R.string.current_processing else R.string.record),
                     if (recording) "stop" else if (processing) "processing" else "record",
-                    when { recording -> CurrentVisual.RECORDING; state.keyBusy -> CurrentVisual.CONNECTING; state.phase == Phase.PROCESSING -> CurrentVisual.EDITING; processing -> CurrentVisual.PROCESSING; state.problem != null -> CurrentVisual.ERROR; capacityFull -> CurrentVisual.ATTENTION; else -> CurrentVisual.IDLE },
+                    when { recording -> CurrentVisual.RECORDING; state.keyBusy -> CurrentVisual.CONNECTING; state.phase == Phase.PROCESSING -> CurrentVisual.EDITING; processing && state.onDevice -> CurrentVisual.ON_DEVICE; processing -> CurrentVisual.PROCESSING; state.problem != null -> CurrentVisual.ERROR; capacityFull -> CurrentVisual.ATTENTION; else -> CurrentVisual.IDLE },
                     state.audioBusy || !capacityFull,
                     { controlsOpen = false; if (recording) onStop() else if (!processing) onRecord() },
                     size = controlSize, levels = state.voiceLevels,
