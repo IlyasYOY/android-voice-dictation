@@ -24,9 +24,12 @@ jobs:
         run: |
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
           image='system-images;android-35;google_apis;x86_64'
-          sdkmanager --install emulator "$image" </dev/null
-          printf 'no\n' | avdmanager create avd --force -n screenshot -k "$image"
-          emulator -avd screenshot -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          tools="$(find "$sdk/cmdline-tools" -type f -path "*/bin/sdkmanager" | sort -V | tail -n 1)"
+          test -x "$tools"
+          "$tools" --sdk_root="$sdk" --install emulator "$image" </dev/null
+          printf 'no\n' | "${tools%/*}/avdmanager" create avd --force -n screenshot -k "$image"
+          "$sdk/emulator/emulator" -avd screenshot -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 300 bash -c 'adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
           adb shell input keyevent 82
           adb shell wm size 900x2100
