@@ -73,7 +73,10 @@ internal class RecordingRecovery {
         publish(if(storageProblem)RecordingRetryFailure.STORAGE else failure ?: mutable.value.failure)
         return file
     }
-    suspend fun retry(id:String?=null, protectResult: Boolean = false, upload: suspend (File)->String): String? {
+    suspend fun retry(id:String?=null, protectResult: Boolean = false, upload: suspend (File)->String): String? =
+        retryWithEngine(id, protectResult) { RoutedTranscript(upload(it), false) }?.text
+
+    suspend fun retryWithEngine(id:String?=null, protectResult: Boolean = false, upload: suspend (File)->RoutedTranscript): RoutedTranscript? {
         if(retrying)return null
         val store=repository
         val source=available().firstOrNull {id==null || store?.record(it)?.id==id} ?: return null
@@ -91,13 +94,16 @@ internal class RecordingRecovery {
                     token=checkNotNull(store.beginUpload(audio))
                 } catch(e:Exception) {throw RecordingStorageFailure(e)}
             }
-            val text=store?.record(audio)?.let {store.receivedText(it.id)} ?: upload(audio)
+            val result = store?.record(audio)?.let { row ->
+                store.receivedText(row.id)?.let { RoutedTranscript(it, store.receivedIsOnDevice(row.id)) }
+            } ?: upload(audio)
+            val text = result.text
             currentCoroutineContext().ensureActive()
             require(text.isNotBlank())
-            if(store!=null)try {check(store.complete(checkNotNull(token),text, protectResult))} catch(e:Exception) {throw RecordingStorageFailure(e)} else audio.delete()
+            if(store!=null)try {check(store.complete(checkNotNull(token),text, protectResult && !result.onDevice, onDevice = result.onDevice))} catch(e:Exception) {throw RecordingStorageFailure(e)} else audio.delete()
             storageProblem=store?.migrationPending==true
             Diagnostics.record(DiagnosticArea.RECOVERY, DiagnosticAction.PROCESS)
-            return text
+            return result
         } catch(e: Exception) {
             if (e is CancellationException) Diagnostics.record(DiagnosticArea.RECOVERY, DiagnosticAction.CANCEL, DiagnosticCode.CANCELLED)
             else Diagnostics.failure(DiagnosticArea.RECOVERY, DiagnosticAction.RETRY, e)
@@ -105,7 +111,8 @@ internal class RecordingRecovery {
                 is CancellationException -> previousFailure
                 is MissingSavedKey -> RecordingRetryFailure.KEY
                 is RecordingStorageFailure, is VocabularyFailure -> RecordingRetryFailure.STORAGE
-                is ApiFailure -> if(e.status in setOf(401,403))RecordingRetryFailure.AUTH else RecordingRetryFailure.SERVICE
+                is ApiFailure -> if (e.unavailable) RecordingRetryFailure.NETWORK else if(e.status in setOf(401,403))RecordingRetryFailure.AUTH else RecordingRetryFailure.SERVICE
+                is io.github.ilyasyoy.voicedictation.offline.LocalRecognitionFailure -> RecordingRetryFailure.SERVICE
                 is IOException -> RecordingRetryFailure.NETWORK
                 else -> RecordingRetryFailure.SERVICE
             }

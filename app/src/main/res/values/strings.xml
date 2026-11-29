@@ -181,4 +181,18 @@
     <string name="diagnostics_saving">Saving…</string>
     <string name="diagnostics_saved">Logs saved. Share the ZIP when reporting a problem.</string>
     <string name="diagnostics_failed">Couldn’t save logs. Try another location.</string>
+    <string name="offline_model_name">Parakeet Ultra</string>
+    <string name="offline_model_missing">Not downloaded · about %1$d MB</string>
+    <string name="offline_model_progress">Downloading… %1$d%%</string>
+    <string name="offline_model_ready">Ready to recognise speech without internet</string>
+    <string name="offline_model_failed">Could not download the model</string>
+    <string name="offline_model_no_space">Not enough storage to download the model</string>
+    <string name="offline_model_unsupported">Offline recognition is unavailable on this device</string>
+    <string name="offline_model_download">Download</string>
+    <string name="offline_model_retry">Retry</string>
+    <string name="offline_model_remove">Remove model</string>
+    <string name="offline_source_description">Recognised on this device</string>
+    <string name="offline_cloud_replay">Transcribe with OpenAI</string>
+    <string name="offline_cloud_failed">OpenAI request failed. On-device text kept.</string>
+    <string name="offline_history_missing_model">Audio saved. Offline model not downloaded.</string>
 </resources>

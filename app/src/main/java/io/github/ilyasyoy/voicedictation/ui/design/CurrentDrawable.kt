@@ -8,7 +8,7 @@ import android.os.SystemClock
 import kotlin.math.*
 import io.github.ilyasyoy.voicedictation.audio.*
 
-internal enum class CurrentVisual { IDLE, CONNECTING, RECORDING, PROCESSING, EDITING, ATTENTION, ERROR }
+internal enum class CurrentVisual { IDLE, CONNECTING, RECORDING, PROCESSING, ON_DEVICE, EDITING, ATTENTION, ERROR }
 
 /** Shared state palette and PCM-reactive shape. No microphone, network, or PCM ownership here. */
 internal class CurrentDrawable : Drawable(), Animatable {
@@ -59,7 +59,7 @@ internal class CurrentDrawable : Drawable(), Animatable {
         if (motionEnabled) {
             val target = when (visual) {
                 CurrentVisual.RECORDING -> .12f
-                CurrentVisual.PROCESSING -> .48f
+                CurrentVisual.PROCESSING, CurrentVisual.ON_DEVICE -> .48f
                 CurrentVisual.EDITING -> .12f
                 CurrentVisual.CONNECTING -> .28f
                 else -> .12f
@@ -151,6 +151,20 @@ internal class CurrentDrawable : Drawable(), Animatable {
             canvas.drawPath(path,paint)
         }
         if (reveal > 0f) drawEditingLines(canvas, x, y, w, reveal)
+        if (visual == CurrentVisual.ON_DEVICE) drawDeviceBadge(canvas, x + w * .29f, y + w * .29f, w)
+    }
+
+    private fun drawDeviceBadge(canvas: Canvas, x: Float, y: Float, w: Float) {
+        paint.style = Paint.Style.FILL
+        paint.color = 0xFF144C43.toInt()
+        paint.alpha = opacity
+        canvas.drawRoundRect(x-w*.13f,y-w*.13f,x+w*.13f,y+w*.13f,w*.05f,w*.05f,paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = 0xFFA0F0DC.toInt()
+        paint.alpha = opacity
+        paint.strokeWidth = max(1.4f, w * .009f)
+        canvas.drawRoundRect(x-w*.052f,y-w*.076f,x+w*.052f,y+w*.076f,w*.018f,w*.018f,paint)
+        canvas.drawLine(x-w*.018f,y+w*.044f,x+w*.018f,y+w*.044f,paint)
     }
 
     private fun drawEditingLines(canvas: Canvas, x: Float, y: Float, w: Float, reveal: Float) {

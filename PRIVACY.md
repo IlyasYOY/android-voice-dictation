@@ -17,6 +17,8 @@ The manifest disables Android backup, and both backup rule files exclude cloud b
 
 ## What leaves the device and when
 
+Downloading Parakeet Ultra from Settings sends only requests for fixed, integrity-checked model files to Hugging Face. It does not send audio, vocabulary, history, or the API key. Installed model files live in app-private no-backup storage. Local inference reads the saved audio and vocabulary on-device and skips the optional online editing step. If the cloud request already started before fallback, audio may have reached OpenAI; fallback does not retract it. An explicit OpenAI replay sends the original audio as usual.
+
 Release composition uses HTTPS `api.openai.com` directly, with the saved key in the Authorization header. The network client disables redirects and automatic retries; history retries are explicit actions. Standard network metadata such as the source IP reaches the provider.
 
 | Action | Request/data |

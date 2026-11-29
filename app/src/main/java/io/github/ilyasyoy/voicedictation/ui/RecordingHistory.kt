@@ -77,13 +77,20 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
     onRecordsChanged: () -> Unit = {}, draft: HistoryDraft? = null, draftProblem: Boolean = false,
     onDraftEdit: ((String) -> Unit)? = null, onDraftClear: (() -> Unit)? = null,
     sheetRegion: HistoryRegion? = null, windowWidth: Float = 0f, windowHeight: Float = 0f,
-    onOpenForDialog: () -> Unit = {}, embedded: Boolean = false) {
+    onOpenForDialog: () -> Unit = {}, embedded: Boolean = false, onOfflineSettings: (() -> Unit)? = null) {
     val pendingDialog = recovery.records.any { it.id == ui.deleteId } || ui.deleteId == SAVED_TEXT_DELETE_ID || ui.limitOpen
     val visible = wide || LocalHistoryContentVisible.current || pendingDialog
     LaunchedEffect(wide, pendingDialog, open) { if (!wide && pendingDialog && !open) onOpenForDialog() }
     val playing by controller.playback.state.collectAsStateWithLifecycle()
     val repository = controller.repository
     val processingFailure by controller.processingFailure.collectAsStateWithLifecycle()
+    val replayFailure by controller.replayFailure.collectAsStateWithLifecycle()
+    val modelState by controller.offlineModel.collectAsStateWithLifecycle()
+    val downloadNeeded = modelState.status in setOf(
+        io.github.ilyasyoy.voicedictation.offline.ModelStatus.MISSING,
+        io.github.ilyasyoy.voicedictation.offline.ModelStatus.FAILED,
+        io.github.ilyasyoy.voicedictation.offline.ModelStatus.NO_SPACE)
+
     val cancellableProcessing by controller.cancellableProcessing.collectAsStateWithLifecycle()
     var storedDraft by remember { mutableStateOf<HistoryDraft?>(null) }
     LaunchedEffect(recovery.records, draft == null) {
@@ -108,6 +115,8 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
             cancellableProcessing = cancellableProcessing,
             processingFailure = processingFailure,
             onSeek = controller::seek,
+            onCloudReplay = { id -> controller.replayThroughOpenAi(id, onRecordsChanged) },
+            replayFailure = replayFailure, onOfflineSettings = onOfflineSettings, downloadNeeded = downloadNeeded,
             waveform = { id, position, trackModifier -> LoadedAudioTrack(id, repository?.audio(id), position, trackModifier) })
         } })
         } else Box(Modifier.fillMaxSize()) // Keep sheet geometry, without decoding hidden history waveforms.
@@ -144,7 +153,9 @@ internal fun RecordingHistory(state: RecordingRecoveryState, playback: PlaybackS
     waveform: @Composable (String, Float, Modifier) -> Unit = { id, position, modifier ->
         AudioTrack(null, position, modifier.testTag("history_waveform_pending_$id"))
     }, onProcess: ((String) -> Unit)? = null, onCancelProcessing: (String) -> Unit = {}, processingFailure: String? = null,
-    cancellableProcessing: Set<String> = emptySet(), onSeek: ((String, Float) -> Unit)? = null) {
+    cancellableProcessing: Set<String> = emptySet(), onSeek: ((String, Float) -> Unit)? = null,
+    onCloudReplay: ((String) -> Unit)? = null, replayFailure: String? = null,
+    onOfflineSettings: (() -> Unit)? = null, downloadNeeded: Boolean = false) {
     val currentDraft = draft?.takeIf { it.visible }
     val deleteId = ui.deleteId
     val deleteRecord = state.records.firstOrNull { it.id == deleteId }
@@ -204,7 +215,8 @@ internal fun RecordingHistory(state: RecordingRecoveryState, playback: PlaybackS
                     HistoryMessage(record, state, playback, available,
                         rowDraft, if (rowDraft != null) onDraftEdit else null,
                         onPlay, onRetry, { ui.deleteId = record.id }, onCopy, waveform, ui,
-                        onProcess, onCancelProcessing, processingFailure == record.id, record.id in cancellableProcessing, onSeek)
+                        onProcess, onCancelProcessing, processingFailure == record.id, record.id in cancellableProcessing, onSeek,
+                        onCloudReplay, replayFailure == record.id, onOfflineSettings, downloadNeeded)
                 }
             }
         }
@@ -217,7 +229,8 @@ private fun HistoryMessage(record: SavedRecording, state: RecordingRecoveryState
     onPlay: (String) -> Unit, onRetry: (String) -> Unit, onDelete: () -> Unit, onCopy: (String) -> Unit,
     waveform: @Composable (String, Float, Modifier) -> Unit, ui: HistoryUiState,
     onProcess: ((String) -> Unit)?, onCancelProcessing: (String) -> Unit, processingFailure: Boolean, canCancelProcessing: Boolean,
-    onSeek: ((String, Float) -> Unit)?) {
+    onSeek: ((String, Float) -> Unit)?, onCloudReplay: ((String) -> Unit)?, replayFailed: Boolean,
+    onOfflineSettings: (() -> Unit)?, downloadNeeded: Boolean) {
     val expanded = record.id in ui.expanded
     val text = draft?.text ?: state.receivedTexts[record.id] ?: record.transcript
     val owned = record.id in state.ownedIds
@@ -285,6 +298,10 @@ private fun HistoryMessage(record: SavedRecording, state: RecordingRecoveryState
                         modifier = Modifier.padding(start = 56.dp, end = 56.dp).testTag("history_duration_${record.id}"),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                if (canRetry && record.failure == SavedRecordingFailure.NETWORK && downloadNeeded) {
+                    MessageNote(R.string.offline_history_missing_model)
+                    if (onOfflineSettings != null) TextButton(onOfflineSettings) { Text(stringResource(R.string.current_settings)) }
+                }
                 if (expanded || (canRetry && text.isNotBlank())) {
                     val process = if (record.transcript.isNotBlank() && record.status == SavedRecordingStatus.COMPLETE && onProcess != null)
                         ({ onProcess(record.id) }) else null
@@ -308,6 +325,16 @@ private fun HistoryMessage(record: SavedRecording, state: RecordingRecoveryState
                         }
                     }
                 }
+                if (record.onDevice && available && onCloudReplay != null) {
+                    if (owned && canCancelProcessing) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                        TextButton({ onCancelProcessing(record.id) }) { Text(stringResource(android.R.string.cancel)) }
+                    } else TextButton({ onCloudReplay(record.id) }, enabled = !owned && !state.retrying,
+                        modifier = Modifier.testTag("history_cloud_replay_${record.id}")) {
+                        Text(stringResource(R.string.offline_cloud_replay))
+                    }
+                    if (replayFailed) MessageNote(R.string.offline_cloud_failed, error = true)
+                }
                 if (record.processingStatus in setOf(TextProcessingStatus.FAILED, TextProcessingStatus.INTERRUPTED) || processingFailure)
                     MessageNote(R.string.text_processing_failed, error = true)
                 if (playback.failedId == record.id) MessageNote(R.string.history_playback_error, error = true)
@@ -320,6 +347,7 @@ private fun HistoryMessage(record: SavedRecording, state: RecordingRecoveryState
                         verticalAlignment = Alignment.CenterVertically) {
                         Text(time, Modifier.weight(1f).testTag("history_time_${record.id}"), style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (record.onDevice) OnDeviceHistoryMark()
                         DeleteControl(onDelete, !state.retrying && !owned && !busy, "history_delete_${record.id}",
                             timestamp + ", " + stringResource(R.string.history_delete))
                     }
@@ -537,3 +565,21 @@ private fun AudioTrack(peaks: List<Float>?, position: Float, modifier: Modifier)
 }
 
 private fun clock(seconds: Int) = "%02d:%02d".format(seconds / 60, seconds % 60)
+
+@Composable
+private fun OnDeviceHistoryMark() {
+    val description = stringResource(R.string.offline_source_description)
+    val tint = if (androidx.compose.foundation.isSystemInDarkTheme())
+        androidx.compose.ui.graphics.Color(0xFF89E0CB) else androidx.compose.ui.graphics.Color(0xFF246F60)
+    androidx.compose.foundation.Canvas(Modifier.size(22.dp).semantics { contentDescription = description }) {
+        val stroke = 1.8.dp.toPx()
+        val w = size.width
+        val h = size.height
+        drawRoundRect(tint, topLeft = androidx.compose.ui.geometry.Offset(w*.22f, h*.09f),
+            size = androidx.compose.ui.geometry.Size(w*.56f, h*.82f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w*.11f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+        drawLine(tint, androidx.compose.ui.geometry.Offset(w*.43f, h*.72f),
+            androidx.compose.ui.geometry.Offset(w*.57f, h*.72f), stroke)
+    }
+}

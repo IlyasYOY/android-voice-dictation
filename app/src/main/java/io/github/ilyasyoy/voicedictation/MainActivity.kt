@@ -85,8 +85,10 @@ class MainActivity : ComponentActivity() {
             VoiceDictationTheme {
                 var historyOpen by rememberSaveable { mutableStateOf(false) }
                 var settingsOpen by rememberSaveable { mutableStateOf(false) }
+                var offlineSettingsRequest by rememberSaveable { mutableStateOf(0) }
                 val historyUi = rememberHistoryUiState()
                 val historyController: HistoryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                val offlineModel by historyController.offlineModel.collectAsStateWithLifecycle()
                 val processingController: TextProcessingSettingsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 val processingSettings by processingController.state.collectAsStateWithLifecycle()
                 val textModels by processingController.models.collectAsStateWithLifecycle()
@@ -132,7 +134,9 @@ class MainActivity : ComponentActivity() {
                     onSavedRecordings = { retainRetryRecording(); historyOpen = true },
                     onSetup = if (setupUi.missing != 0) ({ historyOpen = false; model.clearSetupKey(); setupFlow?.manual(); Unit }) else null,
                     onPasteKey = if (setupFlow != null) ({ historyOpen = false; pasteSetupKey(true) }) else null, pasteProblem = pasteProblem,
-                    onSettingsVisibilityChanged = { settingsOpen = it },
+                    onSettingsVisibilityChanged = { settingsOpen = it; if (it) offlineSettingsRequest = 0 },
+                    offlineSettingsRequest = offlineSettingsRequest,
+                    offlineModelReady = offlineModel.status == io.github.ilyasyoy.voicedictation.offline.ModelStatus.READY,
                     onExportLogs = ::exportLogs, logExportState = logExportState,
                     textProcessingSettings = processingSettings, onSaveTextProcessing = processingController::save,
                     textModelList = textModels, onRefreshTextModels = processingController::refreshModels,
@@ -144,6 +148,7 @@ class MainActivity : ComponentActivity() {
                     recovery = recovery, controller = historyController, ui = historyUi, embedded = true,
                     sheetRegion = region, windowWidth = windowWidth, windowHeight = windowHeight,
                     onRecordsChanged = model::refreshDraft,
+                    onOfflineSettings = { historyOpen = false; offlineSettingsRequest++ },
                     draft = HistoryDraft(state.text, model.draftSourceId(), state.text.isNotBlank() || model.draftSourceId() != null || state.phase == io.github.ilyasyoy.voicedictation.session.Phase.RESULT),
                     draftProblem = state.problem == io.github.ilyasyoy.voicedictation.session.Problem.LOCAL_STORAGE,
                     onDraftEdit = if (state.busy) null else model::edit,

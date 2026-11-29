@@ -32,6 +32,9 @@ internal class HistoryViewModel(application: Application) : AndroidViewModel(app
     val cancellableProcessing = mutableCancellableProcessing.asStateFlow()
     private val mutableProcessingFailure = MutableStateFlow<String?>(null)
     val processingFailure = mutableProcessingFailure.asStateFlow()
+    private val mutableReplayFailure = MutableStateFlow<String?>(null)
+    val replayFailure = mutableReplayFailure.asStateFlow()
+    val offlineModel = io.github.ilyasyoy.voicedictation.offline.ParakeetModel.get(application).state
     fun process(id: String) {
         if (processingJob[id]?.isActive == true) return
         playback.stop(); mutableProcessingFailure.value = null
@@ -83,10 +86,12 @@ internal class HistoryViewModel(application: Application) : AndroidViewModel(app
             try {
                 val context = getApplication<Application>()
                 val settings = runCatching { TextProcessingPreferences(context).read() }
-                owner.retry(id, protectResult = settings.getOrNull()?.enabled == true) { audio -> DebugFloatingConfiguration.transcribeRetained(context, audio)
-                    ?: DictationSessions.transcribeRetained(context, audio) }?.let {
-                    val options = settings.getOrThrow()
-                    val text = if (options.enabled) runProcessing(id, options) ?: return@let else it
+                owner.retryWithEngine(id, protectResult = settings.getOrNull()?.enabled == true) { audio ->
+                    DebugFloatingConfiguration.transcribeRetained(context, audio)?.let { RoutedTranscript(it, false) }
+                        ?: DictationSessions.transcribeRetainedWithFallback(context, audio)
+                }?.let {
+                    val options = if (it.onDevice) TextProcessingSettings() else settings.getOrThrow()
+                    val text = if (options.enabled) runProcessing(id, options) ?: return@let else it.text
                     FloatingFeedback.processOwned.retain(text); FloatingFeedback.processOwned.resetSignal()
                 }
             } catch (e: CancellationException) { throw e }
@@ -94,6 +99,34 @@ internal class HistoryViewModel(application: Application) : AndroidViewModel(app
             finally {
                 // Finish an eviction deferred until optional post-processing consumed the row.
                 repository?.resumeHistoryCleanup()
+                mutableCancellableProcessing.value -= id
+            }
+        }
+    }
+    fun replayThroughOpenAi(id: String, onUpdated: () -> Unit) {
+        val store = repository ?: return
+        if (processingJob[id]?.isActive == true) return
+        val claim = store.beginCloudReplay(id) ?: return
+        playback.stop()
+        mutableReplayFailure.value = null
+        processingJob[id] = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            mutableCancellableProcessing.value += id
+            try {
+                val oldText = store.record(id)?.transcript
+                val text = DictationSessions.transcribeRetained(getApplication(), store.audio(id))
+                currentCoroutineContext().ensureActive()
+                store.finishCloudReplay(claim, text)
+                // Keep edited drafts; only sync an unchanged cache of this row.
+                runCatching {
+                    val draft = store.savedDraft(RecordingTextSlot.MAIN)
+                    if (draft.sourceId == id && draft.text == oldText) store.saveText(RecordingTextSlot.MAIN, text, id)
+                }
+                onUpdated()
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { mutableReplayFailure.value = id }
+            finally {
+                store.finishCloudReplay(claim, null)
+                store.resumeHistoryCleanup()
                 mutableCancellableProcessing.value -= id
             }
         }

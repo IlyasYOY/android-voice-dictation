@@ -74,6 +74,13 @@ class OpenAiTranscriberTest {
         }
         assertEquals(6, server.requestCount)
     }
+    @Test fun `allowlisted unavailability discards the rest of the provider error`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(403).setBody(
+            """{"error":{"code":"unsupported_country_region_territory","message":"private body"}}"""))
+        try { api.transcribe(audio, "key"); fail() }
+        catch (e: ApiFailure) { assertEquals(403, e.status); assertTrue(e.unavailable); assertNull(e.message) }
+        assertEquals(1, server.requestCount)
+    }
     @Test fun `rejects empty malformed and incorrectly typed text`() = runBlocking {
         for (body in listOf("{}", "{\"text\":\"   \"}", "not json", "{\"text\":42}", "")) {
             server.enqueue(MockResponse().setBody(body))
@@ -99,6 +106,14 @@ class OpenAiTranscriberTest {
         val task = async { api.transcribe(audio, "key") }
         withContext(Dispatchers.IO) { assertNotNull(server.takeRequest(3, TimeUnit.SECONDS)) }
         task.cancelAndJoin(); assertTrue(task.isCancelled)
+    }
+    @Test fun `response body disconnect is a cloud transport failure`() = runBlocking {
+        server.enqueue(MockResponse()
+            .setBody("""{"text":"synthetic transcript"}""")
+            .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        try { api.transcribe(audio, "key"); fail() }
+        catch (e: CloudTransportFailure) { assertNotNull(e.cause) }
+        assertEquals(1, server.requestCount)
     }
     @Test fun `timeout is an IO failure and is not retried`() = runBlocking {
         val quick = OpenAiTranscriber(OkHttpClient.Builder().callTimeout(3, TimeUnit.SECONDS).readTimeout(250, TimeUnit.MILLISECONDS)

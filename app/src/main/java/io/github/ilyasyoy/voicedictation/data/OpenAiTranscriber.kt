@@ -22,8 +22,9 @@ import okhttp3.Response
 import org.json.JSONObject
 
 fun interface Transcriber { suspend fun transcribe(audio: File, key: String): String }
-class ApiFailure(val status: Int) : IOException()
+class ApiFailure(val status: Int, val unavailable: Boolean = false) : IOException()
 class InvalidTranscript : IOException()
+internal class CloudTransportFailure(cause: IOException) : IOException(cause)
 
 /** Endpoint injection is for tests only; the shipped application always uses HTTPS OpenAI. */
 class OpenAiTranscriber(
@@ -64,16 +65,27 @@ class OpenAiTranscriber(
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    if (continuation.isActive) continuation.resumeWithException(e)
+                    if (continuation.isActive) continuation.resumeWithException(CloudTransportFailure(e))
                 }
                 override fun onResponse(call: Call, response: Response) {
                     val result = runCatching {
                         response.use {
-                            if (!it.isSuccessful) throw ApiFailure(it.code)
+                            if (!it.isSuccessful) {
+                                // Inspect only a bounded, allowlisted signal. Never persist provider bodies.
+                                val status = it.code
+                                val code = if (status in setOf(403, 404)) runCatching {
+                                    JSONObject(it.peekBody(8192).string()).optJSONObject("error")?.optString("code")
+                                }.getOrNull() else null
+                                throw ApiFailure(status, code in setOf("unsupported_country_region_territory", "model_not_found", "model_not_available"))
+                            }
                             // Bound memory without exposing server messages, audio or credentials in logs/UI.
                             val source = it.body?.source() ?: throw InvalidTranscript()
-                            if (source.request(1_000_001)) throw InvalidTranscript()
-                            val json = JSONObject(source.readUtf8())
+                            val payload = try {
+                                if (source.request(1_000_001)) throw InvalidTranscript()
+                                source.readUtf8()
+                            } catch (e: InvalidTranscript) { throw e }
+                            catch (e: IOException) { throw CloudTransportFailure(e) }
+                            val json = JSONObject(payload)
                             val text = json.opt("text") as? String ?: throw InvalidTranscript()
                             text.trim().ifEmpty { throw InvalidTranscript() }
                         }

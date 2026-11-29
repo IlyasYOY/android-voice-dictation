@@ -12,3 +12,9 @@ The project's MIT license does not relicense third-party components. Keep their 
 Unmodified license texts are in `LICENSES/`. The APK also carries the project license, Apache-2.0, MPL-2.0 and attribution information in `assets/licenses/`; the upstream OkHttp public-suffix NOTICE remains in the dependency resources. Corresponding upstream source is available at the links above. No project modification to the bundled Public Suffix List is introduced by this change.
 
 Before each release, inspect the resolved `releaseRuntimeClasspath` and relevant upstream POM/source notices for added/changed dependencies. Record the resolved dependency report with release verification evidence. This file is not an exhaustive license certification of arbitrary future dependency graphs, development tools or modified builds.
+
+
+## Optional on-device speech recognition
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.3), Apache-2.0, provides the native runtime and uses [ONNX Runtime](https://github.com/microsoft/onnxruntime), MIT.
+- [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), by Moondream, adapted from [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0. The [pinned Android download](https://huggingface.co/Alexqwqw/parakeet-ultra-sherpa-onnx-int8/tree/3e585661a664da28ff5d9293c5baaca22f930b8e) is an ONNX INT8 conversion by Alexqwqw under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Model weights are downloaded separately and are not bundled in the APK.

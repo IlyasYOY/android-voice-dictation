@@ -3,6 +3,8 @@ package io.github.ilyasyoy.voicedictation.session
 import io.github.ilyasyoy.voicedictation.diagnostics.*
 
 import android.content.Context
+import android.net.ConnectivityManager
+import io.github.ilyasyoy.voicedictation.offline.ParakeetModel
 import java.io.File
 import io.github.ilyasyoy.voicedictation.data.*
 import kotlinx.coroutines.CoroutineScope
@@ -33,10 +35,30 @@ internal object DictationSessions {
                fileTranscriber: Transcriber? = null, mainDraft:Boolean=false): DictationSession {
         val app = context.applicationContext
         prepare(app)
+        val offline = ParakeetModel.get(app)
         return DictationSession(scope, DeferredAudioRecorder {prepare(app);AndroidAudioRecorder(app)}, fileTranscriber ?: fileTranscription(app),
             keyStore ?: keys(app),
             StoredRecordingRetention({AndroidRecordingStorage.repository(app)},mainDraft),
-            processingSettings = { TextProcessingPreferences(app).read() })
+            processingSettings = { TextProcessingPreferences(app).read() },
+            localTranscriber = if (fileTranscriber == null) ({ audio ->
+                offline.transcribe(audio, AndroidVocabularyStorage.repository(app).snapshot())
+            }) else null,
+            localReady = { fileTranscriber == null && offline.ready },
+            hasNetwork = { hasNetwork(app) })
+    }
+
+    private fun hasNetwork(context: Context) =
+        context.getSystemService(ConnectivityManager::class.java)?.activeNetwork != null
+
+    suspend fun transcribeRetainedWithFallback(context: Context, audio: File): RoutedTranscript {
+        val offline = ParakeetModel.get(context)
+        val key = keys(context).load()
+        return routeTranscription(key != null && hasNetwork(context), offline.ready, cloudDeadlineMillis(audio),
+            cloud = {
+                if (!hasNetwork(context)) throw java.net.NoRouteToHostException()
+                fileTranscription(context).transcribe(audio, key ?: throw MissingSavedKey())
+            },
+            local = { offline.transcribe(audio, AndroidVocabularyStorage.repository(context).snapshot()) })
     }
 
     suspend fun transcribeRetained(context: Context, audio: File): String {

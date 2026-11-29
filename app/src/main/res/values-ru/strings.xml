@@ -183,4 +183,18 @@
     <string name="diagnostics_saving">Сохранение…</string>
     <string name="diagnostics_saved">Логи сохранены. Приложите ZIP к описанию ошибки.</string>
     <string name="diagnostics_failed">Не удалось сохранить логи. Выберите другое место.</string>
+    <string name="offline_model_name">Parakeet Ultra</string>
+    <string name="offline_model_missing">Не скачана · около %1$d МБ</string>
+    <string name="offline_model_progress">Скачивание… %1$d%%</string>
+    <string name="offline_model_ready">Готова распознавать без интернета</string>
+    <string name="offline_model_failed">Не удалось скачать модель</string>
+    <string name="offline_model_no_space">Не хватает места для скачивания модели</string>
+    <string name="offline_model_unsupported">На этом устройстве офлайн-распознавание недоступно</string>
+    <string name="offline_model_download">Скачать</string>
+    <string name="offline_model_retry">Повторить</string>
+    <string name="offline_model_remove">Удалить модель</string>
+    <string name="offline_source_description">Распознавание на устройстве</string>
+    <string name="offline_cloud_replay">Распознать через OpenAI</string>
+    <string name="offline_cloud_failed">Ошибка OpenAI. Локальный текст сохранён.</string>
+    <string name="offline_history_missing_model">Аудио сохранено. Офлайн-модель не скачана.</string>
 </resources>
