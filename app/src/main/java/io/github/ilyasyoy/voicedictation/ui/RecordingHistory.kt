@@ -85,6 +85,7 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
     val repository = controller.repository
     val processingFailure by controller.processingFailure.collectAsStateWithLifecycle()
     val replayFailure by controller.replayFailure.collectAsStateWithLifecycle()
+    val localOnly by controller.localOnly.collectAsStateWithLifecycle()
     val modelState by controller.offlineModel.collectAsStateWithLifecycle()
     val downloadNeeded = modelState.status in setOf(
         io.github.ilyasyoy.voicedictation.offline.ModelStatus.MISSING,
@@ -111,11 +112,11 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
             onClose = dismiss, draft = draft ?: storedDraft, draftProblem = draftProblem,
             onDraftEdit = onDraftEdit, onDraftClear = onDraftClear, onHistoryLimit = { ui.limitOpen = true },
             ui = ui, dismissible = !wide,
-            onProcess = controller::process, onCancelProcessing = controller::cancelProcessing,
+            onProcess = if (localOnly) null else controller::process, onCancelProcessing = controller::cancelProcessing,
             cancellableProcessing = cancellableProcessing,
             processingFailure = processingFailure,
             onSeek = controller::seek,
-            onCloudReplay = { id -> controller.replayThroughOpenAi(id, onRecordsChanged) },
+            onCloudReplay = if (localOnly) null else ({ id -> controller.replayThroughOpenAi(id, onRecordsChanged) }),
             replayFailure = replayFailure, onOfflineSettings = onOfflineSettings, downloadNeeded = downloadNeeded,
             waveform = { id, position, trackModifier -> LoadedAudioTrack(id, repository?.audio(id), position, trackModifier) })
         } })
@@ -298,7 +299,7 @@ private fun HistoryMessage(record: SavedRecording, state: RecordingRecoveryState
                         modifier = Modifier.padding(start = 56.dp, end = 56.dp).testTag("history_duration_${record.id}"),
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (canRetry && record.failure == SavedRecordingFailure.NETWORK && downloadNeeded) {
+                if (canRetry && record.failure in setOf(SavedRecordingFailure.NETWORK, SavedRecordingFailure.OFFLINE_MODEL) && downloadNeeded) {
                     MessageNote(R.string.offline_history_missing_model)
                     if (onOfflineSettings != null) TextButton(onOfflineSettings) { Text(stringResource(R.string.current_settings)) }
                 }

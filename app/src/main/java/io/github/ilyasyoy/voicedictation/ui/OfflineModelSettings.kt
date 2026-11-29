@@ -8,6 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ilyasyoy.voicedictation.R
@@ -15,12 +17,27 @@ import io.github.ilyasyoy.voicedictation.offline.ModelStatus
 import io.github.ilyasyoy.voicedictation.offline.ParakeetModel
 
 @Composable
-internal fun OfflineModelSettings(enabled: Boolean) {
+internal fun OfflineModelSettings(enabled: Boolean, localOnly: Boolean = false,
+    onLocalOnlyChanged: ((Boolean) -> Unit)? = null, saveFailed: Boolean = false) {
     val model = ParakeetModel.get(LocalContext.current)
     val state by model.state.collectAsStateWithLifecycle()
     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(20.dp).testTag("offline_model_settings"),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (onLocalOnlyChanged != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    val title = stringResource(R.string.offline_only)
+                    Column(Modifier.weight(1f)) {
+                        Text(title, style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.offline_only_hint), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = localOnly, onCheckedChange = onLocalOnlyChanged, enabled = enabled,
+                        modifier = Modifier.testTag("offline_only").semantics { contentDescription = title })
+                }
+                if (saveFailed) Text(stringResource(R.string.offline_only_save_failed), color = MaterialTheme.colorScheme.error)
+                HorizontalDivider()
+            }
             Text(stringResource(R.string.offline_model_name), style = MaterialTheme.typography.titleMedium)
             Text(when (state.status) {
                 ModelStatus.MISSING -> stringResource(R.string.offline_model_missing, (ParakeetModel.TOTAL_BYTES + 500_000L) / 1_000_000)

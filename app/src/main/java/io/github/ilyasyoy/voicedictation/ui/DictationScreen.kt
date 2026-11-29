@@ -52,12 +52,15 @@ fun DictationScreen(
     onOpenBilling: () -> Boolean = { false },
     offlineSettingsRequest: Int = 0,
     offlineModelReady: Boolean = false,
+    localOnly: Boolean = false,
+    onLocalOnlyChanged: ((Boolean) -> Boolean)? = null,
 ) {
     val capacityFull = state.capacityBlocked
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var billingFailed by rememberSaveable { mutableStateOf(false) }
+    var modeSaveFailed by rememberSaveable { mutableStateOf(false) }
     // As on the overlay, hold reveals Cancel without stopping or uploading. A finished
     // session must never leave an old control panel open for the next recording.
     var controlsOpen by remember(state.audioBusy) { mutableStateOf(false) }
@@ -106,8 +109,11 @@ fun DictationScreen(
                     }
                 }
                 if (settingsOpen) {
-                    OfflineModelSettings(!state.audioBusy)
-                    if (onSaveTextProcessing != null) TextProcessingSettingsCard(textProcessingSettings, !state.busy, onSaveTextProcessing, textModelList, onRefreshTextModels)
+                    OfflineModelSettings(!state.audioBusy, localOnly,
+                        onLocalOnlyChanged = onLocalOnlyChanged?.let { change ->
+                            { value -> modeSaveFailed = !change(value) }
+                        }, saveFailed = modeSaveFailed)
+                    if (!localOnly && onSaveTextProcessing != null) TextProcessingSettingsCard(textProcessingSettings, !state.busy, onSaveTextProcessing, textModelList, onRefreshTextModels)
                     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(stringResource(R.string.diagnostics_title), style = MaterialTheme.typography.titleMedium)
@@ -123,7 +129,7 @@ fun DictationScreen(
                         }
                     }
                     if (historyCapacity != null) HistoryLimitCard(historyCapacity, onHistoryLimit)
-                    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                    if (!localOnly) Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text(stringResource(R.string.setup), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.cost_notice), style = MaterialTheme.typography.bodySmall)
@@ -189,8 +195,14 @@ fun DictationScreen(
                     Modifier.testTag("controls_hint"), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (state.problem != null) {
-                    Text(stringResource(if (state.processingFailed) R.string.text_processing_failed else R.string.error), Modifier.testTag("problem")
+                    Text(stringResource(when {
+                        state.processingFailed -> R.string.text_processing_failed
+                        state.problem == Problem.OFFLINE_MODEL -> R.string.offline_model_needed
+                        else -> R.string.error
+                    }), Modifier.testTag("problem")
                         .semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error)
+                    if (state.problem == Problem.OFFLINE_MODEL && !offlineModelReady)
+                        TextButton({ settingsOpen = true }) { Text(stringResource(R.string.current_settings)) }
                 }
                 if (state.phase !in setOf(Phase.IDLE, Phase.RESULT, Phase.ERROR)) Text(stringResource(when (state.phase) {
                     Phase.RECORDING -> R.string.recording
@@ -208,7 +220,7 @@ fun DictationScreen(
                 }
                 }
                 if (state.safetyStopped && state.problem == null) Text(stringResource(R.string.safety_stopped), Modifier.testTag("safety_stopped"))
-                if (state.canRetry) Button(onRetry, Modifier.testTag("retry"), enabled = (state.validKey || offlineModelReady) && !state.keyBusy) { Text(stringResource(R.string.retry)) }
+                if (state.canRetry) Button(onRetry, Modifier.testTag("retry"), enabled = (offlineModelReady || (!localOnly && state.validKey)) && (!state.keyBusy || localOnly)) { Text(stringResource(R.string.retry)) }
                 if (state.processingFailed) {
                     OutlinedButton(onSavedRecordings, Modifier.testTag("processing_recovery")) { Text(stringResource(R.string.text_processing_retry_history)) }
                     TextButton(onCopy, Modifier.testTag("copy_original"), enabled = state.originalText.isNotBlank()) { Text(stringResource(R.string.text_processing_copy_original)) }

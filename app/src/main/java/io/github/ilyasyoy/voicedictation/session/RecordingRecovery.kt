@@ -11,12 +11,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal enum class RecordingRetryFailure { KEY, AUTH, NETWORK, SERVICE, STORAGE;
+internal enum class RecordingRetryFailure { KEY, AUTH, NETWORK, SERVICE, STORAGE, OFFLINE_MODEL;
     companion object {
         fun from(problem: Problem?): RecordingRetryFailure?=when(problem) {
             Problem.KEY,Problem.STORAGE -> KEY
             Problem.LOCAL_STORAGE -> STORAGE
             Problem.AUTH -> AUTH
+            Problem.OFFLINE_MODEL -> OFFLINE_MODEL
             Problem.NETWORK -> NETWORK
             Problem.SERVER,Problem.QUOTA,Problem.RESPONSE -> SERVICE
             else -> null
@@ -109,6 +110,7 @@ internal class RecordingRecovery {
             else Diagnostics.failure(DiagnosticArea.RECOVERY, DiagnosticAction.RETRY, e)
             failure=when(e) {
                 is CancellationException -> previousFailure
+                is OfflineModelRequired, is CloudDisabled -> RecordingRetryFailure.OFFLINE_MODEL
                 is MissingSavedKey -> RecordingRetryFailure.KEY
                 is RecordingStorageFailure, is VocabularyFailure -> RecordingRetryFailure.STORAGE
                 is ApiFailure -> if (e.unavailable) RecordingRetryFailure.NETWORK else if(e.status in setOf(401,403))RecordingRetryFailure.AUTH else RecordingRetryFailure.SERVICE

@@ -134,6 +134,7 @@ class FloatingSetupActivity : ComponentActivity() {
                     id=R.id.floating_audio_problem
                     text=getString(when(failure) {
                         RecordingRetryFailure.KEY,RecordingRetryFailure.AUTH -> R.string.current_retry_key_error
+                        RecordingRetryFailure.OFFLINE_MODEL -> R.string.offline_history_missing_model
                         RecordingRetryFailure.NETWORK -> R.string.current_retry_network_error
                         RecordingRetryFailure.SERVICE -> R.string.current_retry_service_error
                         RecordingRetryFailure.STORAGE -> R.string.recording_storage_error
@@ -144,9 +145,12 @@ class FloatingSetupActivity : ComponentActivity() {
             button(R.string.current_retry_recording,R.id.floating_retry_audio,!recordings.retrying) {
                 retryScope.launch {
                     try {
-                        val text=recordings.retry { file -> DebugFloatingConfiguration.transcribeRetained(this@FloatingSetupActivity,file)
-                            ?: DictationSessions.transcribeRetained(this@FloatingSetupActivity,file) }
-                        if(text!=null) { recovery.retain(text); recovery.resetSignal() }
+                        val context = this@FloatingSetupActivity
+                        val result = recordings.retryWithEngine { file ->
+                            DebugFloatingConfiguration.transcribeRetained(context, file)?.let { RoutedTranscript(it, false) }
+                                ?: DictationSessions.transcribeRetainedWithFallback(context, file)
+                        }
+                        if(result!=null) { recovery.retain(result.text); recovery.resetSignal() }
                     } catch(e: CancellationException) { throw e }
                     catch(_: Exception) { recovery.offer("",getString(R.string.error),error=true) }
                     finally { if(!closing && !isDestroyed)render() }

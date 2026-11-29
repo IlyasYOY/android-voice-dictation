@@ -11,7 +11,7 @@ import javax.net.ssl.SSLException
 /** Closed vocabulary only. Never accept messages, paths, URLs, text, editor tokens or stack traces. */
 internal enum class DiagnosticArea { APP, MAIN, SESSION, RECOVERY, NETWORK, TEXT_PROCESSING, MODELS, RECORDER, OVERLAY, INSERTION, EXPORT }
 internal enum class DiagnosticAction { START, STOP, RESUME, BACKGROUND, CLOSE, CONNECT, INTERRUPT, UNBIND, CONFIGURATION, SCREEN_OFF, RECORD, PROCESS, RETRY, CANCEL, SAFETY_STOP, STORAGE, RENDER, FOREGROUND, COPY, INSERT, SAVE, CLEANUP, CRASH }
-internal enum class DiagnosticCode { OK, CANCELLED, PERMISSION, RECORDING, KEY, STORAGE, LOCAL_STORAGE, NETWORK, AUTH, QUOTA, SERVER, RESPONSE, TIMEOUT, DNS, TLS, IO, INVALID, UNKNOWN, COPY, UNCONFIRMED, INSERTED, BLOCKED, CAPACITY }
+internal enum class DiagnosticCode { OK, CANCELLED, PERMISSION, RECORDING, KEY, STORAGE, LOCAL_STORAGE, NETWORK, AUTH, QUOTA, SERVER, RESPONSE, TIMEOUT, DNS, TLS, IO, INVALID, UNKNOWN, COPY, UNCONFIRMED, INSERTED, BLOCKED, CAPACITY, OFFLINE_MODEL }
 internal data class DiagnosticEvent(
     val area: DiagnosticArea, val action: DiagnosticAction, val code: DiagnosticCode = DiagnosticCode.OK,
     val httpStatus: Int? = null,

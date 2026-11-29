@@ -1,7 +1,7 @@
 package io.github.ilyasyoy.voicedictation.session
 
 enum class Phase { IDLE, RECORDING, TRANSCRIBING, PROCESSING, RESULT, ERROR }
-enum class Problem { KEY, STORAGE, LOCAL_STORAGE, PERMISSION, RECORDING, NETWORK, AUTH, QUOTA, SERVER, RESPONSE }
+enum class Problem { KEY, STORAGE, LOCAL_STORAGE, PERMISSION, RECORDING, NETWORK, AUTH, QUOTA, SERVER, RESPONSE, OFFLINE_MODEL }
 data class DictationState(
     val phase: Phase = Phase.IDLE,
     val voiceLevels: io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource = io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource.Silent,

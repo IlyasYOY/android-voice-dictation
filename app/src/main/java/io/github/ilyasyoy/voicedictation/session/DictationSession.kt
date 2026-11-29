@@ -33,6 +33,7 @@ class DictationSession(
     private val localTranscriber: (suspend (File) -> String)? = null,
     private val localReady: () -> Boolean = { false },
     private val hasNetwork: () -> Boolean = { true },
+    private val localOnly: () -> Boolean = { false },
 ) : AutoCloseable {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private var closed = false
@@ -188,7 +189,7 @@ class DictationSession(
         catch (_: SecurityException) { runCatching { recorder.cancel() }; discardAudio(); error(Problem.PERMISSION) }
         catch (_: Exception) { runCatching { recorder.cancel() }; discardAudio(); error(Problem.RECORDING) }
     }
-    fun retry() { if (!state.value.busy && state.value.canRetry && (state.value.validKey || localReady())) { Diagnostics.record(DiagnosticArea.SESSION, DiagnosticAction.RETRY); upload() } }
+    fun retry() { if (!state.value.busy && state.value.canRetry && (localReady() || (!localOnly() && state.value.validKey))) { Diagnostics.record(DiagnosticArea.SESSION, DiagnosticAction.RETRY); upload() } }
     /** Transfer failed-file ownership before closing an overlay session; no credential/editor travels. */
     fun takeRetryRecording(): File? {
         if(closed || state.value.audioBusy || !state.value.canRetry) return null
@@ -221,10 +222,10 @@ class DictationSession(
                 // Stop ends local capture first. A local credential read may finish later; it never
                 // delays Record start. This is the one Stop-requested attempt, not reconnect retry.
                 val received=recordings.receivedText(audio)
-                if(received==null && state.value.keyBusy)state.first { !it.keyBusy }
+                if(received==null && !localOnly() && state.value.keyBusy)state.first { !it.keyBusy }
                 if(current!=generation || closed)return@launch
                 val local = localTranscriber?.takeIf { localReady() }
-                if(received==null && !state.value.validKey && local == null) {
+                if(received==null && !localOnly() && !state.value.validKey && local == null) {
                     val problem=keyProblem ?: Problem.KEY
                     recordings.failed(audio,problem)
                     error(problem,retry=audio.exists()); return@launch
@@ -241,7 +242,7 @@ class DictationSession(
                         local = {
                             update { it.copy(onDevice = true) }
                             checkNotNull(local).invoke(audio)
-                        })
+                        }, localOnly = localOnly())
                 val text = result.text
                 if (current == generation) {
                     if (text.isBlank()) throw InvalidTranscript()
@@ -251,7 +252,7 @@ class DictationSession(
                     pendingAudio=null
                     recognized = true
                     persistDraft(text)
-                    processingOptions = if (result.onDevice) TextProcessingSettings() else options.getOrThrow()
+                    processingOptions = if (result.onDevice || localOnly()) TextProcessingSettings() else options.getOrThrow()
                     if (processingOptions.enabled) {
                         // Never publish RESULT (the overlay insertion trigger) for the intermediate words.
                         recordings.beginProcessing(processingOptions)
@@ -279,6 +280,7 @@ class DictationSession(
         }
     }
     private fun problem(e: Exception) = when (e) {
+        is OfflineModelRequired, is CloudDisabled -> Problem.OFFLINE_MODEL
         is SecurityException -> Problem.PERMISSION
         is ApiFailure -> if (e.unavailable) Problem.NETWORK else when (e.status) { 401, 403 -> Problem.AUTH; 429 -> Problem.QUOTA; else -> Problem.SERVER }
         is InvalidTranscript, is io.github.ilyasyoy.voicedictation.offline.LocalRecognitionFailure -> Problem.RESPONSE

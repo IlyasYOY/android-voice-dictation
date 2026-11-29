@@ -13,6 +13,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal data class RoutedTranscript(val text: String, val onDevice: Boolean)
 
 internal fun permitsLocalFallback(error: Exception): Boolean = when (error) {
+    is CloudDisabled -> true
     is ApiFailure -> error.unavailable || error.status in 500..599
     is CloudTransportFailure, is UnknownHostException, is ConnectException, is NoRouteToHostException,
     is SocketException, is InterruptedIOException, is SSLException -> true
@@ -26,7 +27,12 @@ internal suspend fun routeTranscription(
     cloudDeadlineMillis: Long,
     cloud: suspend () -> String,
     local: suspend () -> String,
+    localOnly: Boolean = false,
 ): RoutedTranscript {
+    if (localOnly) {
+        if (!localReady) throw OfflineModelRequired()
+        return RoutedTranscript(local(), true)
+    }
     if (!localReady) return RoutedTranscript(cloud(), false)
     if (cloudAvailable) {
         try {

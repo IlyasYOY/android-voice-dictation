@@ -89,6 +89,8 @@ class MainActivity : ComponentActivity() {
                 val historyUi = rememberHistoryUiState()
                 val historyController: HistoryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 val offlineModel by historyController.offlineModel.collectAsStateWithLifecycle()
+                val openAiMode = remember { io.github.ilyasyoy.voicedictation.session.OpenAiMode.get(applicationContext) }
+                val localOnly by openAiMode.localOnly.collectAsStateWithLifecycle()
                 val processingController: TextProcessingSettingsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 val processingSettings by processingController.state.collectAsStateWithLifecycle()
                 val textModels by processingController.models.collectAsStateWithLifecycle()
@@ -137,6 +139,7 @@ class MainActivity : ComponentActivity() {
                     onSettingsVisibilityChanged = { settingsOpen = it; if (it) offlineSettingsRequest = 0 },
                     offlineSettingsRequest = offlineSettingsRequest,
                     offlineModelReady = offlineModel.status == io.github.ilyasyoy.voicedictation.offline.ModelStatus.READY,
+                    localOnly = localOnly, onLocalOnlyChanged = openAiMode::setLocalOnly,
                     onExportLogs = ::exportLogs, logExportState = logExportState,
                     textProcessingSettings = processingSettings, onSaveTextProcessing = processingController::save,
                     textModelList = textModels, onRefreshTextModels = processingController::refreshModels,
