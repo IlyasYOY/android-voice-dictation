@@ -21,6 +21,8 @@ android {
     }
 
     buildTypes {
+        // Isolate the review APK so it cannot replace the signed app or its history.
+        debug { applicationIdSuffix = ".preview" }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
