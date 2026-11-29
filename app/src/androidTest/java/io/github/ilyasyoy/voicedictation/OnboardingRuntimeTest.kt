@@ -192,6 +192,7 @@ class OnboardingRuntimeTest {
                 compose.waitUntil(30000) { compose.onAllNodesWithTag("history_pane").fetchSemanticsNodes().size == 1 }
                 compose.onNodeWithTag("history_sheet").assertDoesNotExist()
                 compose.onNodeWithTag("open_settings").performClick()
+                compose.onNodeWithTag("expand_api_key").performScrollTo().performClick()
                 compose.onNodeWithTag("paste_key").performScrollTo().performClick()
                 compose.onNodeWithTag("onboarding").assertExists()
                 compose.onNodeWithTag("setup_key").assertExists()

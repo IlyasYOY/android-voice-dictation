@@ -41,6 +41,7 @@ class ScreenshotPolicyTest {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { assertEquals(0, it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) }
                 compose.onNodeWithTag("open_settings").performClick()
+                compose.onNodeWithTag("expand_api_key").performScrollTo().performClick()
                 compose.onNodeWithTag("api_key").performScrollTo()
                     .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
                 compose.waitForIdle()

@@ -53,7 +53,6 @@
   <string name="transcript">Editable transcript</string>
   <string name="copy">Copy</string>
   <string name="copied">Copied to clipboard</string>
-  <string name="setup">OpenAI connection</string>
   <string name="history_seek">Seek recording</string>
   <string name="history_seek_back">Back 10 seconds</string>
   <string name="history_seek_forward">Forward 10 seconds</string>
@@ -63,8 +62,6 @@
   <string name="openai_billing_unavailable">Could not open a browser. Install or enable one and try again.</string>
   <string name="api_key">OpenAI API key</string>
   <string name="forget">Forget key</string>
-  <string name="cost_notice">Stop sends the recording for transcription using gpt-transcribe. API charges may apply. No automatic retries.</string>
-  <string name="privacy">Save encrypts your key with Android Keystore; Forget removes it. Recordings and text stay until you delete them. Copy shares only text with the clipboard. Leaving stops the microphone and network.</string>
   <string name="partial_text">Preliminary text · may change</string>
   <string name="safety_stopped">Recording stopped safely. Processing the full captured audio.</string>
   <string name="save_key">Save key</string>
@@ -72,7 +69,6 @@
   <string name="key_changed">The saved key is unchanged. Save to replace it.</string>
   <string name="storage_error">Could not read or update secure key storage. Forget the saved key and enter it again.</string>
   <string name="floating_service_name">Voice Dictation floating button</string>
-  <string name="floating_setup">Set up floating dictation</string>
   <string name="floating_disclosure">Optional special access. Android Accessibility lets this app observe keyboard windows and focused editor metadata across apps, and insert your final dictation. The system grants broader screen-content access; this app does not capture screenshots or read, send, log or save unrelated app text. Recordings you explicitly start and your saved Words are sent to OpenAI as transcription hints and may incur API charges. The bubble never sends messages or presses Enter. Password, numeric/payment and recognized sensitive editors are excluded. Auto-insertion requires Android 13+, a stable caret and a compatible editor; otherwise Copy is offered. No replacement keyboard or separate draw-over-apps permission is required. You can disable this feature here or in Accessibility settings at any time. An API key is needed for transcription. Offline recording is available without one.</string>
   <string name="floating_enable">Enable floating dictation</string>
   <string name="floating_agree">Agree and open settings</string>
@@ -175,8 +171,6 @@
   <string name="floating_revoke">Revoke access</string>
   <string name="floating_about">About access</string>
   <string name="setup_more">More</string>
-    <string name="diagnostics_title">Diagnostics</string>
-    <string name="diagnostics_retention">Last 7 days · up to 1 MiB. No dictation content.</string>
     <string name="diagnostics_export">Save logs ZIP</string>
     <string name="diagnostics_saving">Saving…</string>
     <string name="diagnostics_saved">Logs saved. Share the ZIP when reporting a problem.</string>
@@ -184,7 +178,6 @@
     <string name="offline_model_name">Parakeet Ultra</string>
     <string name="offline_model_missing">Not downloaded · about %1$d MB</string>
     <string name="offline_model_progress">Downloading… %1$d%%</string>
-    <string name="offline_model_ready">Ready to recognise speech without internet</string>
     <string name="offline_model_failed">Could not download the model</string>
     <string name="offline_model_no_space">Not enough storage to download the model</string>
     <string name="offline_model_unsupported">Offline recognition is unavailable on this device</string>
@@ -195,8 +188,21 @@
     <string name="offline_cloud_replay">Transcribe with OpenAI</string>
     <string name="offline_cloud_failed">OpenAI request failed. On-device text kept.</string>
     <string name="offline_history_missing_model">Audio saved. Offline model not downloaded.</string>
-    <string name="offline_only">On device only</string>
     <string name="offline_only_hint">Do not send requests to OpenAI.</string>
     <string name="offline_only_save_failed">Could not save the recognition mode</string>
     <string name="offline_model_needed">Audio saved. A local model is required.</string>
+    <string name="settings_recognition">Recognition</string>
+    <string name="settings_offline">Offline</string>
+    <string name="settings_online">Online</string>
+    <string name="settings_online_hint">OpenAI with on-device fallback if the model is downloaded.</string>
+    <string name="settings_general">General</string>
+    <string name="settings_floating">Floating button</string>
+    <string name="settings_local_model">Local model</string>
+    <string name="settings_model_downloaded">Downloaded</string>
+    <string name="settings_model_reserve">Downloaded · Fallback</string>
+    <string name="settings_openai">OpenAI</string>
+    <string name="settings_key_present">Saved</string>
+    <string name="settings_key_missing">Not set</string>
+    <string name="settings_cloud_notice">Audio and vocabulary hints can be sent to OpenAI for transcription. API charges may apply.</string>
+    <string name="settings_support">Support</string>
 </resources>

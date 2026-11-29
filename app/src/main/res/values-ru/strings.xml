@@ -53,7 +53,6 @@
   <string name="transcript">Текст для редактирования</string>
   <string name="copy">Скопировать</string>
   <string name="copied">Скопировано в буфер обмена</string>
-  <string name="setup">Подключение OpenAI</string>
   <string name="history_seek">Позиция в записи</string>
   <string name="history_seek_back">Назад на 10 секунд</string>
   <string name="history_seek_forward">Вперёд на 10 секунд</string>
@@ -63,8 +62,6 @@
   <string name="openai_billing_unavailable">Не удалось открыть браузер. Установите или включите его и повторите.</string>
   <string name="api_key">API-ключ OpenAI</string>
   <string name="forget">Забыть ключ</string>
-  <string name="cost_notice">Стоп отправляет запись на распознавание через gpt-transcribe. Возможны расходы API. Автоматических повторов нет.</string>
-  <string name="privacy">Ключ сохраняется зашифрованным через Android Keystore; «Забыть» удаляет его. Записи и текст остаются до явного удаления. Copy передаёт только текст в буфер. Уход останавливает микрофон и сеть.</string>
   <string name="partial_text">Предварительный текст · может измениться</string>
   <string name="safety_stopped">Запись безопасно остановлена. Обрабатываем весь записанный звук.</string>
   <string name="save_key">Сохранить ключ</string>
@@ -72,7 +69,6 @@
   <string name="key_changed">Сохранённый ключ пока не изменён. Нажмите «Сохранить», чтобы заменить его.</string>
   <string name="storage_error">Не удалось прочитать или обновить защищённое хранилище. Забудьте сохранённый ключ и введите его заново.</string>
   <string name="floating_service_name">Плавающая кнопка диктовки</string>
-  <string name="floating_setup">Настроить плавающую диктовку</string>
   <string name="floating_disclosure">Необязательный специальный доступ. Спецвозможности Android позволяют приложению определять окно клавиатуры и метаданные активного поля в других приложениях и вставлять готовую диктовку. Системное разрешение шире: оно даёт доступ к содержимому экрана, но приложение не делает снимки и не читает, не отправляет, не записывает в логи и не сохраняет посторонний текст. В OpenAI передаётся звук после вашего явного запуска и сохранённые слова как подсказки распознавания; возможна оплата API. Кнопка не отправляет сообщения и не нажимает Enter. Поля паролей, чисел/платежей и распознанные чувствительные редакторы исключены. Автовставка требует Android 13+, неизменного курсора и совместимого редактора; иначе предлагается копирование. Своя клавиатура и отдельное разрешение «поверх приложений» не нужны. Отключить функцию можно здесь или в настройках спецвозможностей. API-ключ нужен для распознавания. Без него доступна запись без сети.</string>
   <string name="floating_enable">Включить плавающую диктовку</string>
   <string name="floating_agree">Согласен, открыть настройки</string>
@@ -177,8 +173,6 @@
   <string name="floating_revoke">Отозвать доступ</string>
   <string name="floating_about">О доступе</string>
   <string name="setup_more">Ещё</string>
-    <string name="diagnostics_title">Диагностика</string>
-    <string name="diagnostics_retention">За 7 дней · до 1 МиБ. Без содержимого диктовок.</string>
     <string name="diagnostics_export">Сохранить ZIP с логами</string>
     <string name="diagnostics_saving">Сохранение…</string>
     <string name="diagnostics_saved">Логи сохранены. Приложите ZIP к описанию ошибки.</string>
@@ -186,7 +180,6 @@
     <string name="offline_model_name">Parakeet Ultra</string>
     <string name="offline_model_missing">Не скачана · около %1$d МБ</string>
     <string name="offline_model_progress">Скачивание… %1$d%%</string>
-    <string name="offline_model_ready">Готова распознавать без интернета</string>
     <string name="offline_model_failed">Не удалось скачать модель</string>
     <string name="offline_model_no_space">Не хватает места для скачивания модели</string>
     <string name="offline_model_unsupported">На этом устройстве офлайн-распознавание недоступно</string>
@@ -197,8 +190,21 @@
     <string name="offline_cloud_replay">Распознать через OpenAI</string>
     <string name="offline_cloud_failed">Ошибка OpenAI. Локальный текст сохранён.</string>
     <string name="offline_history_missing_model">Аудио сохранено. Офлайн-модель не скачана.</string>
-    <string name="offline_only">Только на устройстве</string>
     <string name="offline_only_hint">Не отправлять запросы в OpenAI.</string>
     <string name="offline_only_save_failed">Не удалось сохранить режим распознавания</string>
     <string name="offline_model_needed">Аудио сохранено. Нужна локальная модель.</string>
+    <string name="settings_recognition">Распознавание</string>
+    <string name="settings_offline">Офлайн</string>
+    <string name="settings_online">Онлайн</string>
+    <string name="settings_online_hint">OpenAI с резервом на устройстве, если модель скачана.</string>
+    <string name="settings_general">Общие</string>
+    <string name="settings_floating">Плавающая кнопка</string>
+    <string name="settings_local_model">Локальная модель</string>
+    <string name="settings_model_downloaded">Скачана</string>
+    <string name="settings_model_reserve">Скачана · резерв</string>
+    <string name="settings_openai">OpenAI</string>
+    <string name="settings_key_present">Сохранён</string>
+    <string name="settings_key_missing">Не задан</string>
+    <string name="settings_cloud_notice">Для распознавания аудио и подсказки из словаря могут отправляться в OpenAI. Возможны расходы API.</string>
+    <string name="settings_support">Поддержка</string>
 </resources>

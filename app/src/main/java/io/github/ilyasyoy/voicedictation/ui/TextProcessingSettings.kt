@@ -49,8 +49,7 @@ internal fun TextProcessingSettingsCard(settings: TextProcessingSettings?, enabl
     onSave: (TextProcessingSettings) -> Boolean, catalog: TextModelListState = TextModelListState(),
     onRefresh: (() -> Unit)? = null) {
     Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.text_processing_title), style = MaterialTheme.typography.titleMedium)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.text_processing_notice), style = MaterialTheme.typography.bodySmall)
             if (settings == null) Text(stringResource(R.string.text_processing_settings_error), color = MaterialTheme.colorScheme.error)
             var active by rememberSaveable(settings) { mutableStateOf(settings?.enabled ?: false) }

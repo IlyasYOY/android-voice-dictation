@@ -36,6 +36,7 @@ class SettingsStorageFailureTest {
             ActivityScenario.launch(MainActivity::class.java).use {
                 compose.waitUntil(30_000) { !model.state.value.keyBusy }
                 compose.onNodeWithTag("open_settings").performScrollTo().performClick()
+                compose.onNodeWithTag("expand_api_key").performScrollTo().performClick()
                 compose.onNodeWithTag("api_key").performScrollTo().performTextReplacement("synthetic-changed-key")
                 compose.onNodeWithTag("save_key").performScrollTo().performClick()
                 compose.waitUntil(30_000) { saves.get()==1 && model.state.value.problem==Problem.STORAGE && !model.state.value.keyBusy }

@@ -215,6 +215,7 @@ class TextProcessingRuntimeTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.onNodeWithTag("open_settings").performClick()
             assertEquals(0, calls)
+            compose.onNodeWithTag("expand_text_processing").performScrollTo().performClick()
             compose.onNodeWithTag("processing_enabled").performScrollTo().assertIsOff().performClick()
             compose.onNodeWithTag("processing_model").performScrollTo()
                 .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetText)).performClick()

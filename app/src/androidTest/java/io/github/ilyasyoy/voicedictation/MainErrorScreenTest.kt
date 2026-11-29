@@ -48,6 +48,7 @@ class MainErrorScreenTest {
             compose.waitUntil(10_000) {saved==1};assertEquals(1,saved)
             compose.onNodeWithTag("saved_recordings").performClick()
             compose.onNodeWithTag("open_settings").performScrollTo().assertIsEnabled().performClick()
+            compose.onNodeWithTag("expand_api_key").performScrollTo().performClick()
             compose.onNodeWithTag("api_key").assertExists();assertEquals(0,discards)
         }
     }
