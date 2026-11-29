@@ -3,6 +3,8 @@ import copy
 import re
 
 MAX_CODE = 2_100_000_000
+# Native libraries stay page-aligned and uncompressed inside APKs.
+MAX_APK_BYTES = 140_000_000
 REPOSITORY = 'IlyasYOY/android-voice-dictation'
 REPOSITORY_ID = '1438924211'
 OWNER_ID = '18665585'

@@ -59,7 +59,7 @@ def main():
     require(json.loads((incoming/'request.json').read_text()) == item, 'Signed artifact request mismatch')
     tools = Path(os.environ['ANDROID_HOME'])/'build-tools/35.0.0'
     report = verify(incoming/'app.apk', item, tools, signed=True)
-    tool([tools/'zipalign', '-c', '-p', '4', incoming/'app.apk'])
+    tool([tools/'zipalign', '-c', '-P', '16', '4', incoming/'app.apk'])
     head, state = api.load()
     require(state is not None and item in state['allocations'] and item['code'] == state['next_code'] - 1, 'Stale publisher allocation')
     outgoing.mkdir(exist_ok=False)

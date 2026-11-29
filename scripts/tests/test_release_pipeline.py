@@ -174,6 +174,18 @@ class ArchiveTest(unittest.TestCase):
                 with self.assertRaises(ValueError): fetch_artifact.extract(raw, Path(root)/'out', ('app.apk',))
                 self.assertFalse((Path(root)/'out').exists())
 
+    def test_native_apk_can_be_larger_than_transport_limit_without_disabling_member_bounds(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(fetch_artifact, 'MAX_ZIP', 2000), patch.object(fetch_artifact, 'MAX_APK_BYTES', 4000):
+            raw = self.raw([('app.apk', b'x' * 3000)])
+            dest = Path(root) / 'valid'
+            fetch_artifact.extract(raw, dest, ('app.apk',))
+            self.assertEqual(3000, (dest / 'app.apk').stat().st_size)
+            oversized = self.raw([('app.apk', b'x' * 4001)])
+            dest = Path(root) / 'invalid'
+            with self.assertRaises(ValueError):
+                fetch_artifact.extract(oversized, dest, ('app.apk',))
+            self.assertFalse(dest.exists())
+
     def test_immutable_artifact_digest_and_run_are_checked_before_extraction(self):
         raw = self.raw([('app.apk', b'fixture'), ('request.json', b'{}')])
         class FakeAPI:

@@ -9,13 +9,12 @@ import stat
 import subprocess
 import sys
 import zipfile
-from model import check_attempt, require
+from model import MAX_APK_BYTES, check_attempt, require
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('verifier', ROOT / 'scripts/verify-release.py')
 verifier = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verifier)
-MAX_APK = 100_000_000
 
 
 def digest(path):
@@ -24,7 +23,7 @@ def digest(path):
 
 def safe_apk(path, unsigned=False):
     path = Path(path)
-    require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= MAX_APK, 'APK outside size/type limit')
+    require(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size <= MAX_APK_BYTES, 'APK outside size/type limit')
     with zipfile.ZipFile(path) as archive:
         entries = archive.infolist()
         require(len(entries) <= 20000 and len(entries) == len({e.filename for e in entries}), 'Duplicate or excessive APK entries')
@@ -64,7 +63,7 @@ def main():
     output.mkdir(exist_ok=False)
     verify(source, item, tools, signed=False)
     aligned = output/'app.apk'
-    tool([tools/'zipalign', '-p', '4', source, aligned])
+    tool([tools/'zipalign', '-P', '16', '4', source, aligned])
     verify(aligned, item, tools, signed=False)
     (output/'request.json').write_text(json.dumps(item, sort_keys=True), encoding='utf-8')
 

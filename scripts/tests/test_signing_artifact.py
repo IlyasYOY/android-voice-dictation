@@ -58,7 +58,7 @@ class SigningArtifactTest(unittest.TestCase):
                     archive.writestr('assets/licenses/' + name, 'Synthetic license fixture')
             incoming = root/'incoming'
             incoming.mkdir()
-            run([tools/'zipalign', '-p', '4', unsigned, incoming/'app.apk'])
+            run([tools/'zipalign', '-P', '16', '4', unsigned, incoming/'app.apk'])
             key, certificate = root/'synthetic.p12', root/'certificate.der'
             run(['keytool', '-genkeypair', '-keystore', key, '-storetype', 'PKCS12',
                  '-alias', 'synthetic', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '1',
@@ -89,7 +89,7 @@ class SigningArtifactTest(unittest.TestCase):
             report = apk.verify(extracted/'app.apk', item, tools, signed=True)
             self.assertEqual(fingerprint, report['certificate_sha256'])
             self.assertEqual(43, report['version_code'])
-            apk.tool([tools/'zipalign', '-c', '-p', '4', extracted/'app.apk'])
+            apk.tool([tools/'zipalign', '-c', '-P', '16', '4', extracted/'app.apk'])
 
 
 if __name__ == '__main__': unittest.main()
