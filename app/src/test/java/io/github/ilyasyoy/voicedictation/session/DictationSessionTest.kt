@@ -56,4 +56,43 @@ class DictationSessionTest {
             }
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun `offline and unreachable cloud both retain the same local take and skip text processing`() = runTest {
+        for (network in listOf(false, true)) {
+            val audio = File.createTempFile("offline-session", ".m4a").apply { writeText("test audio") }
+            val ready = kotlinx.coroutines.CompletableDeferred<String>()
+            var requests = 0
+            var saved: Pair<File, String>? = null
+            val capture = object : AudioRecorder {
+                override fun start(onLimit: () -> Unit) = Unit
+                override fun stop() = audio
+                override fun cancel() = Unit
+            }
+            val retained = object : RecordingRetention by TemporaryRecordingRetention {
+                override fun completedOnDevice(audio: File, transcript: String) { saved = audio to transcript }
+            }
+            val session = DictationSession(backgroundScope, capture, Transcriber { _, _ ->
+                requests++
+                throw java.net.SocketTimeoutException()
+            }, recordings = retained,
+                processingSettings = { TextProcessingSettings(enabled = true) },
+                textProcessor = TextProcessor { _, _, _ -> error("Offline text must not be sent") },
+                localReady = { true }, hasNetwork = { network },
+                localTranscriber = { file -> assertEquals(audio, file); ready.await() })
+            try {
+                session.setKey("synthetic-key")
+                session.start(true)
+                session.stop()
+                runCurrent()
+                assertEquals(Phase.TRANSCRIBING, session.state.value.phase)
+                assertTrue(session.state.value.onDevice)
+                ready.complete("Локальный результат")
+                runCurrent()
+                assertEquals(if (network) 1 else 0, requests)
+                assertEquals(Phase.RESULT, session.state.value.phase)
+                assertEquals(audio to "Локальный результат", saved)
+                assertTrue(audio.isFile)
+            } finally { session.close(); audio.delete() }
+        }
+    }
 }

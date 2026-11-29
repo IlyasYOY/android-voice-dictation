@@ -2,6 +2,7 @@ package io.github.ilyasyoy.voicedictation.offline
 
 import android.content.Context
 import android.os.Build
+import android.os.storage.StorageManager
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -22,6 +23,8 @@ internal class LocalRecognitionFailure : IOException()
 
 internal class ParakeetModel private constructor(context: Context) {
     private val root = File(context.noBackupFilesDir, "parakeet-ultra")
+    private val storage = checkNotNull(context.getSystemService(StorageManager::class.java))
+    private fun allocatableSpace() = storage.getAllocatableBytes(storage.getUuidForPath(root))
     private val active = File(root, REVISION)
     private val staging = File(root, "download")
     private val mutex = Mutex()
@@ -48,7 +51,7 @@ internal class ParakeetModel private constructor(context: Context) {
                 try {
                     check(root.isDirectory || root.mkdirs())
                     check(staging.deleteRecursively() && staging.mkdir())
-                    if (root.usableSpace < TOTAL_BYTES + 32_000_000L) {
+                    if (allocatableSpace() < TOTAL_BYTES + 32_000_000L) {
                         mutable.value = ModelState(ModelStatus.NO_SPACE)
                         return@withLock
                     }
@@ -65,7 +68,7 @@ internal class ParakeetModel private constructor(context: Context) {
                     mutable.value = ModelState(ModelStatus.MISSING)
                     throw e
                 } catch (_: Exception) {
-                    mutable.value = ModelState(if (root.usableSpace in 1L..32_000_000L) ModelStatus.NO_SPACE else ModelStatus.FAILED)
+                    mutable.value = ModelState(if (runCatching { allocatableSpace() < 32_000_000L }.getOrDefault(false)) ModelStatus.NO_SPACE else ModelStatus.FAILED)
                 } finally {
                     staging.deleteRecursively()
                 }
