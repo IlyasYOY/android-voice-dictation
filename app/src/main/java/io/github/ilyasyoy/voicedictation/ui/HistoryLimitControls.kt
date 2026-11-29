@@ -38,17 +38,6 @@ internal fun HistoryCapacityNotice(capacity: HistoryCapacity?, onHistory: (() ->
 }
 
 @Composable
-internal fun HistoryLimitCard(capacity: HistoryCapacity, onSave: (Int) -> Boolean) {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.history_limit_title), style = MaterialTheme.typography.titleMedium)
-            HistoryLimitEditor(capacity, onSave)
-        }
-    }
-}
-
-@Composable
 internal fun HistoryLimitDialog(capacity: HistoryCapacity, onSave: (Int) -> Boolean, onDismiss: () -> Unit) {
     HistorySafeDialog(onDismiss, title = stringResource(R.string.history_limit_title),
         content = { HistoryLimitEditor(capacity, onSave, onDismiss) },
@@ -56,7 +45,7 @@ internal fun HistoryLimitDialog(capacity: HistoryCapacity, onSave: (Int) -> Bool
 }
 
 @Composable
-private fun HistoryLimitEditor(capacity: HistoryCapacity, onSave: (Int) -> Boolean, onSaved: () -> Unit = {}) {
+internal fun HistoryLimitEditor(capacity: HistoryCapacity, onSave: (Int) -> Boolean, onSaved: () -> Unit = {}) {
     var value by rememberSaveable(capacity.limit, capacity.readable) { mutableStateOf(if (capacity.readable) capacity.limit.toString() else "") }
     var touched by rememberSaveable { mutableStateOf(false) }
     var failed by rememberSaveable { mutableStateOf(false) }

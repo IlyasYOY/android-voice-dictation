@@ -61,6 +61,7 @@ class HistoryCapacityRuntimeTest {
             compose.onNodeWithTag("problem").assertDoesNotExist()
             capture("01-main-full")
             compose.onNodeWithTag("open_settings").performClick()
+            compose.onNodeWithTag("expand_history_limit").performScrollTo().performClick()
             compose.onNodeWithTag("history_limit_input").performScrollTo().performTextReplacement("0")
             compose.onNodeWithTag("history_limit_invalid").assertExists()
             compose.onNodeWithTag("save_history_limit").assertIsNotEnabled()
@@ -109,6 +110,7 @@ class HistoryCapacityRuntimeTest {
     @Test fun defaultSettingIsVisibleAndPersistedAfterRecreation() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.onNodeWithTag("open_settings").performClick()
+            compose.onNodeWithTag("expand_history_limit").performScrollTo().performClick()
             compose.onNodeWithTag("history_limit_input").assertTextContains("100")
             capture("05-default-limit-100")
             compose.onNodeWithTag("history_limit_input").performTextReplacement("200")

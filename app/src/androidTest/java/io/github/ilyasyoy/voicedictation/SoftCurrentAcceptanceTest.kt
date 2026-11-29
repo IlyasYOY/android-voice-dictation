@@ -64,6 +64,7 @@ class SoftCurrentAcceptanceTest {
                 capture("main-$width-font-$font")
                 compose.onNodeWithTag("open_settings").performScrollTo().performClick()
                 compose.onNodeWithText("A little space for the details.").assertDoesNotExist()
+                compose.onNodeWithTag("expand_api_key").performScrollTo().performClick()
                 compose.onNodeWithTag("api_key").performScrollTo().assertExists()
                 capture("settings-$width-font-$font")
                 compose.onNodeWithTag("close_settings").performScrollTo().performClick()

@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -60,6 +61,10 @@ fun DictationScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var billingFailed by rememberSaveable { mutableStateOf(false) }
+    var keyExpanded by rememberSaveable { mutableStateOf(false) }
+    var processingExpanded by rememberSaveable { mutableStateOf(false) }
+    var historyExpanded by rememberSaveable { mutableStateOf(false) }
+    val processingState = rememberSaveableStateHolder()
     var modeSaveFailed by rememberSaveable { mutableStateOf(false) }
     // As on the overlay, hold reveals Cancel without stopping or uploading. A finished
     // session must never leave an old control panel open for the next recording.
@@ -109,69 +114,107 @@ fun DictationScreen(
                     }
                 }
                 if (settingsOpen) {
-                    OfflineModelSettings(!state.audioBusy, localOnly,
-                        onLocalOnlyChanged = onLocalOnlyChanged?.let { change ->
-                            { value -> modeSaveFailed = !change(value) }
-                        }, saveFailed = modeSaveFailed)
-                    if (!localOnly && onSaveTextProcessing != null) TextProcessingSettingsCard(textProcessingSettings, !state.busy, onSaveTextProcessing, textModelList, onRefreshTextModels)
-                    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(stringResource(R.string.diagnostics_title), style = MaterialTheme.typography.titleMedium)
-                            Text(stringResource(R.string.diagnostics_retention), style = MaterialTheme.typography.bodySmall)
-                            OutlinedButton(onExportLogs, Modifier.fillMaxWidth().testTag("export_logs"), enabled = !logExportState.busy) {
-                                Text(stringResource(if (logExportState.busy) R.string.diagnostics_saving else R.string.diagnostics_export))
-                            }
-                            if (logExportState == ExportState.SAVED || logExportState == ExportState.FAILED) Text(
-                                stringResource(if (logExportState == ExportState.SAVED) R.string.diagnostics_saved else R.string.diagnostics_failed),
-                                Modifier.testTag("export_status").semantics { liveRegion = LiveRegionMode.Polite },
-                                color = if (logExportState == ExportState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.bodySmall)
+                    onLocalOnlyChanged?.let { change ->
+                        RecognitionModePicker(localOnly, !state.audioBusy, modeSaveFailed) { value ->
+                            focus.clearFocus()
+                            keyboard?.hide()
+                            modeSaveFailed = !change(value)
                         }
                     }
-                    if (historyCapacity != null) HistoryLimitCard(historyCapacity, onHistoryLimit)
-                    if (!localOnly) Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-                        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(stringResource(R.string.setup), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.cost_notice), style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(state.key, onKey, Modifier.fillMaxWidth().testTag("api_key"),
-                    label = { Text(stringResource(R.string.api_key)) }, singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    enabled = !state.busy)
-                if (state.keyBusy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("key_progress"))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button({ focus.clearFocus(); keyboard?.hide(); onSave() }, Modifier.testTag("save_key"), enabled = state.validKey && !state.keySaved && !state.busy) {
-                        Text(stringResource(R.string.save_key))
+                    SettingsSection(stringResource(R.string.settings_general)) {
+                        SettingsGroup {
+                            SettingsRow(stringResource(R.string.settings_floating), "floating_setup",
+                                enabled = !state.audioBusy, onClick = onFloatingSetup)
+                            historyCapacity?.let { capacity ->
+                                SettingsDivider()
+                                SettingsRow(stringResource(R.string.history_limit_title), "expand_history_limit",
+                                    value = capacity.limit.toString().takeIf { capacity.readable },
+                                    expanded = historyExpanded, onClick = {
+                                        if (historyExpanded) { focus.clearFocus(); keyboard?.hide() }
+                                        historyExpanded = !historyExpanded
+                                    })
+                                if (historyExpanded) Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                    HistoryLimitEditor(capacity, onHistoryLimit)
+                                }
+                            }
+                        }
                     }
-                    onPasteKey?.let { paste -> TextButton(paste, Modifier.testTag("paste_key"), enabled = state.keyStoreKnown && state.key.isEmpty() && !state.hasSavedKey && !state.busy) {
-                        Text(stringResource(R.string.setup_paste))
-                    } }
-                }
-                if (pasteProblem) Text(stringResource(R.string.setup_paste_empty), color = MaterialTheme.colorScheme.error)
-                if (state.keySaved) Text(stringResource(R.string.key_saved), Modifier.testTag("key_saved"), style = MaterialTheme.typography.bodySmall)
-                else if (state.hasSavedKey) Text(stringResource(R.string.key_changed), style = MaterialTheme.typography.bodySmall)
-                if (state.key.isNotEmpty() || state.hasSavedKey || !state.keyStoreKnown || state.problem == Problem.STORAGE) TextButton({ focus.clearFocus(); keyboard?.hide(); onForget() }, Modifier.testTag("forget"), enabled = !state.busy) {
-                    Text(stringResource(R.string.forget))
-                }
-                OutlinedButton({
-                    focus.clearFocus(); keyboard?.hide()
-                    billingFailed = !onOpenBilling()
-                }, Modifier.fillMaxWidth().testTag("open_billing")) {
-                    Text(stringResource(R.string.openai_billing))
-                }
-                Text(stringResource(R.string.openai_billing_browser), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (billingFailed) Text(stringResource(R.string.openai_billing_unavailable),
-                    Modifier.testTag("billing_error").semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.privacy), style = MaterialTheme.typography.bodySmall)                        }
+                    OfflineModelSettings(!state.audioBusy, localOnly)
+                    if (!localOnly) SettingsSection(stringResource(R.string.settings_openai)) {
+                        SettingsGroup(Modifier.testTag("openai_settings")) {
+                            SettingsRow(stringResource(R.string.api_key), "expand_api_key",
+                                value = stringResource(if (state.hasSavedKey || state.keySaved) R.string.settings_key_present else R.string.settings_key_missing),
+                                expanded = keyExpanded, onClick = {
+                                    if (keyExpanded) { focus.clearFocus(); keyboard?.hide() }
+                                    keyExpanded = !keyExpanded
+                                })
+                            if (keyExpanded) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(stringResource(R.string.settings_cloud_notice), style = MaterialTheme.typography.bodySmall)
+                                    OutlinedTextField(state.key, onKey, Modifier.fillMaxWidth().testTag("api_key"),
+                                        label = { Text(stringResource(R.string.api_key)) }, singleLine = true,
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                        enabled = !state.busy)
+                                    if (state.keyBusy) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("key_progress"))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Button({ focus.clearFocus(); keyboard?.hide(); onSave() }, Modifier.testTag("save_key"), enabled = state.validKey && !state.keySaved && !state.busy) {
+                                            Text(stringResource(R.string.save_key))
+                                        }
+                                        onPasteKey?.let { paste -> TextButton(paste, Modifier.testTag("paste_key"), enabled = state.keyStoreKnown && state.key.isEmpty() && !state.hasSavedKey && !state.busy) {
+                                            Text(stringResource(R.string.setup_paste))
+                                        } }
+                                    }
+                                    if (pasteProblem) Text(stringResource(R.string.setup_paste_empty), color = MaterialTheme.colorScheme.error)
+                                    if (state.keySaved) Text(stringResource(R.string.key_saved), Modifier.testTag("key_saved"), style = MaterialTheme.typography.bodySmall)
+                                    else if (state.hasSavedKey) Text(stringResource(R.string.key_changed), style = MaterialTheme.typography.bodySmall)
+                                    if (state.key.isNotEmpty() || state.hasSavedKey || !state.keyStoreKnown || state.problem == Problem.STORAGE) TextButton({ focus.clearFocus(); keyboard?.hide(); onForget() }, Modifier.testTag("forget"), enabled = !state.busy) {
+                                        Text(stringResource(R.string.forget))
+                                    }
+                            }
+                            onSaveTextProcessing?.let { save ->
+                                SettingsDivider()
+                                SettingsRow(stringResource(R.string.text_processing_title), "expand_text_processing",
+                                    expanded = processingExpanded, onClick = {
+                                        if (processingExpanded) { focus.clearFocus(); keyboard?.hide() }
+                                        processingExpanded = !processingExpanded
+                                    })
+                                if (processingExpanded) processingState.SaveableStateProvider("text_processing") {
+                                    TextProcessingSettingsCard(textProcessingSettings, !state.busy, save, textModelList,
+                                        onRefreshTextModels)
+                                }
+                            }
+                            SettingsDivider()
+                            SettingsRow(stringResource(R.string.openai_billing), "open_billing", external = true) {
+                                focus.clearFocus(); keyboard?.hide()
+                                billingFailed = !onOpenBilling()
+                            }
+                            if (billingFailed) Text(stringResource(R.string.openai_billing_unavailable),
+                                Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("billing_error")
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                    OutlinedButton(onFloatingSetup, Modifier.fillMaxWidth().testTag("floating_setup"), enabled = !state.audioBusy) { Text(stringResource(R.string.floating_setup)) }
-                    onSetup?.let { guide -> TextButton(guide, Modifier.testTag("setup_guide"), enabled = !state.audioBusy) { Text(stringResource(R.string.setup_guide)) } }
+                    SettingsSection(stringResource(R.string.settings_support)) {
+                        SettingsGroup {
+                            SettingsRow(stringResource(if (logExportState.busy) R.string.diagnostics_saving else R.string.diagnostics_export),
+                                "export_logs", enabled = !logExportState.busy, onClick = onExportLogs)
+                            if (logExportState == ExportState.SAVED || logExportState == ExportState.FAILED) Text(
+                                stringResource(if (logExportState == ExportState.SAVED) R.string.diagnostics_saved else R.string.diagnostics_failed),
+                                Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("export_status")
+                                    .semantics { liveRegion = LiveRegionMode.Polite },
+                                color = if (logExportState == ExportState.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                            onSetup?.let { guide ->
+                                SettingsDivider()
+                                SettingsRow(stringResource(R.string.setup_guide), "setup_guide", enabled = !state.audioBusy, onClick = guide)
+                            }
+                        }
+                    }
                     return@Column
                 }
                 if (capacityFull && !state.audioBusy) HistoryCapacityNotice(historyCapacity,
-                    onHistory = onSavedRecordings, onLimit = { settingsOpen = true })
+                    onHistory = onSavedRecordings, onLimit = { historyExpanded = true; settingsOpen = true })
                 val recording = state.phase == Phase.RECORDING
                 val processing = state.phase in setOf(Phase.TRANSCRIBING, Phase.PROCESSING)
                 val controlsLabel = stringResource(R.string.current_controls)

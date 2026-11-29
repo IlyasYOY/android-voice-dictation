@@ -67,7 +67,10 @@ class DictationScreenTest {
             compose.onNodeWithTag("history_content").performSemanticsAction(SemanticsActions.Dismiss) { it() }; return
         }
         val configuration = tag == "forget"
-        if (configuration) compose.onNodeWithTag("open_settings").performScrollTo().performClick()
+        if (configuration) {
+            compose.onNodeWithTag("open_settings").performScrollTo().performClick()
+            compose.onNodeWithTag("expand_api_key").performScrollTo().performClick()
+        }
         if (tag in setOf("saved_recordings", "history_close")) compose.onNodeWithTag(tag).performClick() else compose.onNodeWithTag(tag).performScrollTo().performClick()
         if (configuration) compose.onNodeWithTag("close_settings").performScrollTo().performClick()
     }

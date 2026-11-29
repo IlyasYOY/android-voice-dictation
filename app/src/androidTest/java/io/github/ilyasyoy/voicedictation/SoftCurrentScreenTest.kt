@@ -34,6 +34,7 @@ class SoftCurrentScreenTest {
                 capture("01-main-session")
                 compose.onNodeWithTag("open_settings").performScrollTo().performClick()
                 capture("02-settings")
+                compose.onNodeWithTag("expand_api_key").performScrollTo().performClick()
                 compose.onNodeWithTag("api_key").performScrollTo()
                 capture("03-settings-key-masked")
                 compose.onNodeWithTag("close_settings").performScrollTo().performClick()
