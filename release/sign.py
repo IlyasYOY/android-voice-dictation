@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from model import cert, check_attempt, require
+from model import MAX_APK_BYTES, cert, check_attempt, require
 
 
 def run(args, env=None):
@@ -23,7 +23,7 @@ def main():
     incoming, outgoing = Path(sys.argv[1]), Path(sys.argv[2])
     require(json.loads((incoming/'request.json').read_text()) == item, 'Validated artifact/request mismatch')
     apk = incoming/'app.apk'
-    require(apk.is_file() and not apk.is_symlink() and 0 < apk.stat().st_size <= 100_000_000, 'Invalid aligned APK')
+    require(apk.is_file() and not apk.is_symlink() and 0 < apk.stat().st_size <= MAX_APK_BYTES, 'Invalid aligned APK')
     alias = os.environ['APK_SIGNING_KEY_ALIAS']
     require(re.fullmatch(r'[A-Za-z0-9_-]{1,80}', alias), 'Invalid key alias')
     encoded = os.environ.pop('APK_SIGNING_KEYSTORE_BASE64')

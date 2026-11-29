@@ -10,9 +10,10 @@ import sys
 from urllib import request, error, parse
 import zipfile
 from github_api import API, NoRedirect
-from model import require
+from model import MAX_APK_BYTES, require
 
 MAX_ZIP = 110_000_000
+MAX_REQUEST = 16_384
 
 
 def extract(raw, destination, expected):
@@ -20,10 +21,10 @@ def extract(raw, destination, expected):
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         entries = archive.infolist()
         require(len(entries) == len(expected) and {x.filename for x in entries} == set(expected), 'Unexpected, missing or duplicate artifact members')
-        require(sum(x.file_size for x in entries) <= MAX_ZIP, 'Artifact expanded size limit')
+        require(sum(x.file_size for x in entries) <= MAX_APK_BYTES + MAX_REQUEST, 'Artifact expanded size limit')
         for member in entries:
             require(not member.flag_bits & 1 and not stat.S_ISLNK(member.external_attr >> 16), 'Encrypted/symlink artifact member')
-            require(member.file_size <= (100_000_000 if member.filename.endswith('.apk') else 16384), 'Artifact member too large')
+            require(member.file_size <= (MAX_APK_BYTES if member.filename.endswith('.apk') else MAX_REQUEST), 'Artifact member too large')
         Path(destination).mkdir(exist_ok=False)
         for name in expected:
             # Fixed caller-provided names only; no extract/extractall or remote filenames.
