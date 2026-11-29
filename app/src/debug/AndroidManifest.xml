@@ -1,7 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-    <application android:networkSecurityConfig="@xml/debug_network_security"
-        android:label="@string/preview_app_name" tools:replace="android:label">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:networkSecurityConfig="@xml/debug_network_security">
         <activity android:name=".floating.DebugFloatingSetupActivity" android:exported="true" android:label="Isolated test fixture" />
     </application>
 </manifest>
