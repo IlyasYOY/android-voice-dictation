@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
-          image='system-images;android-35;google_apis;x86_64'
+          image='system-images;android-30;default;x86_64'
           sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           tools="$(find "$sdk/cmdline-tools" -type f -path "*/bin/sdkmanager" | sort -V | tail -n 1)"
           test -x "$tools"
@@ -33,8 +33,22 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           printf '%s\n' no | "${tools%/*}/avdmanager" create avd --force -n screenshot -k "$image" -p "$ANDROID_AVD_HOME/screenshot.avd"
           "$sdk/emulator/emulator" -list-avds | grep -Fx screenshot
-          "$sdk/emulator/emulator" -avd screenshot -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 250 bash -c 'adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done' || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
+          export PATH="$sdk/platform-tools:$PATH"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          adb start-server
+          nohup "$sdk/emulator/emulator" -avd screenshot -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 </dev/null &
+          pid=$!
+          for attempt in {1..72}; do
+            if [[ $(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; then break; fi
+            kill -0 "$pid" 2>/dev/null || break
+            if (( attempt % 6 == 0 )); then adb devices -l; fi
+            sleep 5
+          done
+          if [[ $(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') != 1 ]]; then
+            adb devices -l
+            tail -35 "$RUNNER_TEMP/emulator.log" | grep -v 'adb.pubkey' || true
+            exit 1
+          fi
           adb shell input keyevent 82
           adb shell wm size 900x2100
           adb shell wm density 400
