@@ -1,2 +1,2 @@
-<resources><string name="preview_app_name" translatable="false">Voice Dictation Preview</string><string name="fixture_disclosure" translatable="false">ISOLATED TEST FIXTURE
+<resources><string name="fixture_disclosure" translatable="false">ISOLATED TEST FIXTURE
 Synthetic credential, localhost only. This does not read or change your normal API key. Release builds contain no fixture mode. Enable only on the dedicated test emulator.</string></resources>
