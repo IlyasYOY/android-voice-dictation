@@ -95,7 +95,6 @@
     <string name="current_discard">Discard text</string>
     <string name="current_recover">Available text</string>
     <string name="current_dismiss">Dismiss</string>
-  <string name="current_saved_recordings">Saved audio awaiting upload: %1$d</string>
   <string name="current_retry_recording">Retry saved recording</string>
   <string name="current_discard_recordings">Discard saved audio</string>
   <string name="current_retry_key_error">Upload failed. Open the app Settings and save a valid API key, then retry. Your recording is still saved.</string>
@@ -170,7 +169,6 @@
   <string name="floating_turn_off">Turn off</string>
   <string name="floating_revoke">Revoke access</string>
   <string name="floating_about">About access</string>
-  <string name="setup_more">More</string>
     <string name="diagnostics_export">Save logs ZIP</string>
     <string name="diagnostics_saving">Saving…</string>
     <string name="diagnostics_saved">Logs saved. Share the ZIP when reporting a problem.</string>
@@ -205,4 +203,7 @@
     <string name="settings_key_missing">Not set</string>
     <string name="settings_cloud_notice">Audio and vocabulary hints can be sent to OpenAI for transcription. API charges may apply.</string>
     <string name="settings_support">Support</string>
+    <string name="floating_saved_audio">Saved recordings</string>
+    <string name="offline_model_remove_note">You’ll need to download Parakeet Ultra again to recognise speech offline. Your recordings stay in history.</string>
+    <string name="offline_model_remove_confirm">Remove</string>
 </resources>

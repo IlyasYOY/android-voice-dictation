@@ -425,15 +425,7 @@ private fun DeleteControl(onDelete: () -> Unit, enabled: Boolean, tag: String, l
 private fun TranscriptToggle(expanded: Boolean, onToggle: () -> Unit, tag: String) {
     val label = stringResource(if (expanded) R.string.history_less else R.string.history_full_text)
     FilledTonalIconButton(onToggle, Modifier.size(48.dp).testTag(tag).semantics { contentDescription = label }) {
-        val color = LocalContentColor.current
-        Canvas(Modifier.size(20.dp)) {
-            val path = Path().apply {
-                moveTo(size.width * .2f, size.height * if (expanded) .65f else .35f)
-                lineTo(center.x, size.height * if (expanded) .35f else .65f)
-                lineTo(size.width * .8f, size.height * if (expanded) .65f else .35f)
-            }
-            drawPath(path, color, style = Stroke(2.dp.toPx()))
-        }
+        DisclosureChevron(expanded)
     }
 }
 
@@ -465,7 +457,7 @@ private fun TranscriptActions(text: String, copyLabel: String, onCopy: () -> Uni
 }
 
 @Composable
-private fun DeleteGlyph() {
+internal fun DeleteGlyph() {
     val color = LocalContentColor.current
     Canvas(Modifier.size(20.dp)) {
         val stroke = Stroke(2.dp.toPx())

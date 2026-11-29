@@ -15,6 +15,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.Modifier
@@ -27,6 +31,8 @@ import io.github.ilyasyoy.voicedictation.R
 import io.github.ilyasyoy.voicedictation.onboarding.*
 import io.github.ilyasyoy.voicedictation.session.*
 import io.github.ilyasyoy.voicedictation.ui.FloatingSetupScreen
+import io.github.ilyasyoy.voicedictation.ui.SettingsGroup
+import io.github.ilyasyoy.voicedictation.ui.SettingsRow
 import io.github.ilyasyoy.voicedictation.ui.design.SoftCurrentPalette as P
 import io.github.ilyasyoy.voicedictation.ui.theme.VoiceDictationTheme
 import kotlinx.coroutines.*
@@ -63,11 +69,23 @@ class FloatingSetupActivity : ComponentActivity() {
             val recoveryAnchor = remember { BringIntoViewRequester() }
             FloatingSetupScreen(ui.grants, ui.progress, ui.blocked, microphoneSettings(), notificationSettings(), ui.problem,
                 ::finish, ::enable, ::primary, ::disable, { navigate(SetupAction.APP_SETTINGS) }, setup::acknowledgeBackground) {
-                if (RecordingRecovery.processOwned.count > 0 || FloatingFeedback.processOwned.text.isNotBlank()) {
-                    key(version) { AndroidView(factory = { recoveryView() }, modifier = Modifier.bringIntoViewRequester(recoveryAnchor)) }
-                    LaunchedEffect(Unit) {
-                        if (intent.getBooleanExtra(SHOW_RECORDINGS, false)) { withFrameNanos { }; recoveryAnchor.bringIntoView() }
+                val count = RecordingRecovery.processOwned.count
+                val hasText = FloatingFeedback.processOwned.text.isNotBlank()
+                val direct = intent.getBooleanExtra(SHOW_RECORDINGS, false)
+                var expanded by rememberSaveable { mutableStateOf(direct) }
+                if (count > 0 || hasText) {
+                    Column(Modifier.fillMaxWidth().bringIntoViewRequester(recoveryAnchor)) {
+                        SettingsGroup {
+                            val title = stringResource(if (count > 0) R.string.floating_saved_audio else R.string.current_recover)
+                            SettingsRow(title, "$packageName:id/floating_recovery",
+                                value = count.takeIf { it > 0 }?.toString(), expanded = expanded,
+                                onClick = { expanded = !expanded })
+                        }
+                        if (expanded) key(version) {
+                            AndroidView(factory = { recoveryView() }, modifier = Modifier.fillMaxWidth())
+                        }
                     }
+                    LaunchedEffect(direct) { if (direct) { withFrameNanos { }; recoveryAnchor.bringIntoView() } }
                 }
             }
         } }
@@ -128,7 +146,6 @@ class FloatingSetupActivity : ComponentActivity() {
         val recovery = FloatingFeedback.processOwned
         val recordings=RecordingRecovery.processOwned
         if(recordings.count>0) {
-            layout.addView(TextView(this).apply { text=getString(R.string.current_saved_recordings,recordings.count); textSize=17f; setTextColor(ink) })
             recordings.state.value.failure?.let { failure ->
                 layout.addView(TextView(this).apply {
                     id=R.id.floating_audio_problem

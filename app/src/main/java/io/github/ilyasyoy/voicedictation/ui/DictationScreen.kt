@@ -55,6 +55,7 @@ fun DictationScreen(
     offlineModelReady: Boolean = false,
     localOnly: Boolean = false,
     onLocalOnlyChanged: ((Boolean) -> Boolean)? = null,
+    localModelContent: (@Composable () -> Unit)? = null,
 ) {
     val capacityFull = state.capacityBlocked
     val focus = LocalFocusManager.current
@@ -96,7 +97,7 @@ fun DictationScreen(
                 val settingsLabel = stringResource(R.string.current_settings)
                 val backLabel = stringResource(R.string.current_back)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (settingsOpen) TextButton({ settingsOpen = false }, Modifier.testTag("close_settings").semantics { contentDescription = backLabel }) { Text("‹", style = MaterialTheme.typography.headlineSmall) }
+                    if (settingsOpen) IconButton({ settingsOpen = false }, Modifier.testTag("close_settings").semantics { contentDescription = backLabel }) { BackGlyph() }
                     if (settingsOpen) Text(stringResource(R.string.current_settings),
                         Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                     if (!settingsOpen) Spacer(Modifier.weight(1f))
@@ -139,7 +140,8 @@ fun DictationScreen(
                             }
                         }
                     }
-                    OfflineModelSettings(!state.audioBusy, localOnly)
+                    if (localModelContent != null) localModelContent()
+                    else OfflineModelSettings(!state.audioBusy, localOnly)
                     if (!localOnly) SettingsSection(stringResource(R.string.settings_openai)) {
                         SettingsGroup(Modifier.testTag("openai_settings")) {
                             SettingsRow(stringResource(R.string.api_key), "expand_api_key",

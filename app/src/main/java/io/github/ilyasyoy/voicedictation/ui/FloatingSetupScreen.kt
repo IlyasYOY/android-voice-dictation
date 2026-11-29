@@ -26,7 +26,6 @@ internal fun FloatingSetupScreen(grants: SetupGrants, progress: SetupProgress, b
     val step = FloatingSetupPolicy.step(grants, progress)
     val packageName = LocalContext.current.packageName
     fun tag(name: String) = Modifier.testTag("$packageName:id/$name")
-    var more by remember { mutableStateOf(false) }
     var backgroundHelp by rememberSaveable { mutableStateOf(false) }
     var disclosure by rememberSaveable { mutableStateOf(false) }
     var enableConsent by rememberSaveable { mutableStateOf(false) }
@@ -36,7 +35,10 @@ internal fun FloatingSetupScreen(grants: SetupGrants, progress: SetupProgress, b
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             FloatingButtonPreview(tag("floating_button_preview"))
             Text(stringResource(if (grants.floatingWanted) R.string.floating_on else R.string.floating_off),
-                style = MaterialTheme.typography.titleMedium, modifier = tag("floating_setup_status"))
+                style = MaterialTheme.typography.titleMedium, modifier = tag("floating_setup_status").weight(1f))
+            if (grants.floatingWanted) TextButton(onDisable, tag("floating_disable"), enabled = !blocked) {
+                Text(stringResource(R.string.floating_turn_off))
+            }
         }
         if (step != FloatingSetupStep.READY) SetupCard {
             val detail = when (step) {
@@ -70,16 +72,18 @@ internal fun FloatingSetupScreen(grants: SetupGrants, progress: SetupProgress, b
         }
         if (problem) Text(stringResource(R.string.error), color = MaterialTheme.colorScheme.error, modifier = tag("floating_setup_problem"))
         recovery()
-        if (grants.floatingWanted || grants.accessibility) TextButton(onDisable, tag("floating_disable"), enabled = !blocked) {
-            Text(stringResource(if (grants.floatingWanted) R.string.floating_turn_off else R.string.floating_revoke))
+        if (!grants.floatingWanted && grants.accessibility) TextButton(onDisable, tag("floating_disable"), enabled = !blocked) {
+            Text(stringResource(R.string.floating_revoke))
         }
-        Box {
-            TextButton({ more = true }, tag("floating_more"), enabled = !blocked) { Text(stringResource(R.string.setup_more)) }
-            DropdownMenu(more, { more = false }, modifier = Modifier.semantics { testTagsAsResourceId = true }) {
-                DropdownMenuItem(text = { Text(stringResource(R.string.floating_about)) },
-                    onClick = { more = false; enableConsent = false; disclosure = true }, modifier = tag("floating_about"))
-                if (grants.floatingWanted) DropdownMenuItem(text = { Text(stringResource(R.string.setup_background)) },
-                    onClick = { more = false; backgroundHelp = true }, modifier = tag("floating_background_help"))
+        SettingsSection(stringResource(R.string.settings_support)) {
+            SettingsGroup {
+                SettingsRow(stringResource(R.string.floating_about), "$packageName:id/floating_about",
+                    enabled = !blocked, onClick = { enableConsent = false; disclosure = true })
+                if (grants.floatingWanted && step != FloatingSetupStep.BACKGROUND) {
+                    SettingsDivider()
+                    SettingsRow(stringResource(R.string.setup_background), "$packageName:id/floating_background_help",
+                        enabled = !blocked, onClick = { backgroundHelp = true })
+                }
             }
         }
     }

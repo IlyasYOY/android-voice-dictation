@@ -129,10 +129,10 @@ class FloatingSetupRuntimeTest {
     @Test fun accessDisclosureAndBackgroundHelpStayAvailableWithoutPermanentParagraphs() {
         ActivityScenario.launch(FloatingSetupActivity::class.java).use {
             compose.onNodeWithText(context.getString(R.string.floating_disclosure)).assertDoesNotExist()
-            node("floating_more").performScrollTo().performClick(); node("floating_about").performClick()
+            node("floating_more").assertDoesNotExist(); node("floating_about").performScrollTo().performClick()
             compose.onNodeWithText(context.getString(R.string.floating_disclosure)).assertExists()
             node("floating_consent").performClick()
-            node("floating_more").performScrollTo().performClick(); node("floating_background_help").performClick()
+            node("floating_background_help").performScrollTo().performClick()
             compose.onNodeWithText(context.getString(R.string.setup_app_settings)).performClick()
             assertEquals(listOf(SetupAction.APP_SETTINGS), actions)
         }
