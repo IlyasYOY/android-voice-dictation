@@ -23,13 +23,13 @@ internal object SoftCurrentPalette {
 
     fun layers(visual: CurrentVisual): IntArray = when (visual) {
         CurrentVisual.RECORDING -> Layers
-        CurrentVisual.CONNECTING, CurrentVisual.PROCESSING -> ProcessingLayers
+        CurrentVisual.CONNECTING, CurrentVisual.PROCESSING, CurrentVisual.EDITING -> ProcessingLayers
         CurrentVisual.ERROR -> ErrorLayers
         else -> NeutralLayers
     }
     fun ink(visual: CurrentVisual): Int = when (visual) {
         CurrentVisual.RECORDING -> 0xFF281043.toInt()
-        CurrentVisual.CONNECTING, CurrentVisual.PROCESSING -> 0xFF493000.toInt()
+        CurrentVisual.CONNECTING, CurrentVisual.PROCESSING, CurrentVisual.EDITING -> 0xFF493000.toInt()
         CurrentVisual.ERROR -> 0xFF4B0713.toInt()
         else -> 0xFF403B49.toInt()
     }
