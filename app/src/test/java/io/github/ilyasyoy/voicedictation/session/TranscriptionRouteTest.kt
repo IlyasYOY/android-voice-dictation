@@ -33,7 +33,11 @@ class TranscriptionRouteTest {
             try {
                 routeTranscription(true, true, 1000, cloud = { throw error }, local = { fail("Unexpected fallback"); "" })
                 fail("Expected original failure")
-            } catch (e: Exception) { assertSame(error, e) }
+            } catch (e: Exception) {
+                // Coroutine stack-trace recovery may wrap/copy CancellationException.
+                assertEquals(error.javaClass, e.javaClass)
+                if (e is ApiFailure) assertEquals((error as ApiFailure).status, e.status)
+            }
         }
     }
 
