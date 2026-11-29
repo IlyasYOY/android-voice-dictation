@@ -34,8 +34,10 @@ internal class HistoryViewModel(application: Application) : AndroidViewModel(app
     val processingFailure = mutableProcessingFailure.asStateFlow()
     private val mutableReplayFailure = MutableStateFlow<String?>(null)
     val replayFailure = mutableReplayFailure.asStateFlow()
+    val localOnly = OpenAiMode.get(application).localOnly
     val offlineModel = io.github.ilyasyoy.voicedictation.offline.ParakeetModel.get(application).state
     fun process(id: String) {
+        if (localOnly.value) return
         if (processingJob[id]?.isActive == true) return
         playback.stop(); mutableProcessingFailure.value = null
         processingJob[id] = viewModelScope.launch {
@@ -90,7 +92,7 @@ internal class HistoryViewModel(application: Application) : AndroidViewModel(app
                     DebugFloatingConfiguration.transcribeRetained(context, audio)?.let { RoutedTranscript(it, false) }
                         ?: DictationSessions.transcribeRetainedWithFallback(context, audio)
                 }?.let {
-                    val options = if (it.onDevice) TextProcessingSettings() else settings.getOrThrow()
+                    val options = if (it.onDevice || localOnly.value) TextProcessingSettings() else settings.getOrThrow()
                     val text = if (options.enabled) runProcessing(id, options) ?: return@let else it.text
                     FloatingFeedback.processOwned.retain(text); FloatingFeedback.processOwned.resetSignal()
                 }
@@ -104,6 +106,7 @@ internal class HistoryViewModel(application: Application) : AndroidViewModel(app
         }
     }
     fun replayThroughOpenAi(id: String, onUpdated: () -> Unit) {
+        if (localOnly.value) return
         val store = repository ?: return
         if (processingJob[id]?.isActive == true) return
         val claim = store.beginCloudReplay(id) ?: return

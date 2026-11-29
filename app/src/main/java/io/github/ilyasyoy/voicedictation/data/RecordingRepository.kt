@@ -12,7 +12,7 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 
 internal enum class SavedRecordingStatus { CAPTURING, PENDING, UPLOADING, FAILED, INTERRUPTED, COMPLETE, DELETING, UNAVAILABLE }
-internal enum class SavedRecordingFailure { KEY, AUTH, NETWORK, SERVICE, STORAGE }
+internal enum class SavedRecordingFailure { KEY, AUTH, NETWORK, SERVICE, STORAGE, OFFLINE_MODEL }
 internal enum class RecordingTextSlot { MAIN, FLOATING }
 internal enum class TextProcessingStatus { NONE, PROCESSING, COMPLETE, FAILED, INTERRUPTED }
 internal data class TextProcessingAttempt(val id: String, val attempt: Long)

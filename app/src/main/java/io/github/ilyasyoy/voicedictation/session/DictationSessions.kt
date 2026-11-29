@@ -18,8 +18,14 @@ internal object DictationSessions {
         sharedFileTranscription?.let { return it }
         val app = context.applicationContext
         val provider = OpenAiTranscriber(keywords = { AndroidVocabularyStorage.repository(app).snapshot() })
-        return Transcriber { audio, key -> withContext(Dispatchers.IO) { provider.transcribe(audio, key) } }
+        val mode = OpenAiMode.get(app)
+        return Transcriber { audio, key -> mode.request { withContext(Dispatchers.IO) { provider.transcribe(audio, key) } } }
             .also { sharedFileTranscription = it }
+    }
+    private fun textProcessing(context: Context): TextProcessor {
+        val mode = OpenAiMode.get(context)
+        val provider = OpenAiTextProcessor()
+        return TextProcessor { input, key, settings -> mode.request { provider.process(input, key, settings) } }
     }
     private var keys: ApiKeyStore? = null
     @Synchronized private fun keys(context: Context): ApiKeyStore =
@@ -44,7 +50,9 @@ internal object DictationSessions {
                 offline.transcribe(audio, AndroidVocabularyStorage.repository(app).snapshot())
             }) else null,
             localReady = { fileTranscriber == null && offline.ready },
-            hasNetwork = { hasNetwork(app) })
+            textProcessor = textProcessing(app),
+            hasNetwork = { hasNetwork(app) },
+            localOnly = { OpenAiMode.get(app).localOnly.value })
     }
 
     private fun hasNetwork(context: Context) =
@@ -52,25 +60,30 @@ internal object DictationSessions {
 
     suspend fun transcribeRetainedWithFallback(context: Context, audio: File): RoutedTranscript {
         val offline = ParakeetModel.get(context)
-        val key = keys(context).load()
+        val localOnly = OpenAiMode.get(context).localOnly.value
+        val key = if (localOnly) null else keys(context).load()
         return routeTranscription(key != null && hasNetwork(context), offline.ready, cloudDeadlineMillis(audio),
             cloud = {
                 if (!hasNetwork(context)) throw java.net.NoRouteToHostException()
                 fileTranscription(context).transcribe(audio, key ?: throw MissingSavedKey())
             },
-            local = { offline.transcribe(audio, AndroidVocabularyStorage.repository(context).snapshot()) })
+            local = { offline.transcribe(audio, AndroidVocabularyStorage.repository(context).snapshot()) }, localOnly = localOnly)
     }
 
     suspend fun transcribeRetained(context: Context, audio: File): String {
+        if (OpenAiMode.get(context).localOnly.value) throw CloudDisabled()
         val key=keys(context).load() ?: throw MissingSavedKey()
         return fileTranscription(context).transcribe(audio,key)
     }
     suspend fun processRetained(context: Context, id: String, settings: TextProcessingSettings): String? =
-        processSavedText(AndroidRecordingStorage.repository(context), id, settings,
-            loadKey = { keys(context).load() ?: throw MissingSavedKey() }, processor = OpenAiTextProcessor())
-    suspend fun textModels(context: Context): List<String> {
+        OpenAiMode.get(context).request {
+            processSavedText(AndroidRecordingStorage.repository(context), id, settings,
+                loadKey = { keys(context).load() ?: throw MissingSavedKey() },
+                processor = OpenAiTextProcessor())
+        }
+    suspend fun textModels(context: Context): List<String> = OpenAiMode.get(context).request {
         val key = keys(context).load() ?: throw MissingSavedKey()
-        return OpenAiTextModels().list(key)
+        OpenAiTextModels().list(key)
     }
 }
 

@@ -102,6 +102,7 @@ internal class StoredRecordingRetention(private val open: () -> RecordingReposit
             Problem.KEY -> SavedRecordingFailure.KEY
             Problem.LOCAL_STORAGE -> SavedRecordingFailure.STORAGE
             Problem.AUTH -> SavedRecordingFailure.AUTH
+            Problem.OFFLINE_MODEL -> SavedRecordingFailure.OFFLINE_MODEL
             Problem.NETWORK -> SavedRecordingFailure.NETWORK
             else -> SavedRecordingFailure.SERVICE
         }

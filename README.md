@@ -14,6 +14,8 @@ Android **8.0+ (API 26)** for recording, history and in-app transcription. Autom
 
 There is no live audio streaming mode, automatic network retry, developer-operated transcription server or bundled API key. For offline recognition, download Parakeet Ultra once in Settings (about 671 MB, 64-bit Android). The app uses it when there is no network, OpenAI transcription is unavailable, or there is no configured key. The history phone icon marks on-device results. Choose **Transcribe with OpenAI** on a local result to explicitly send that same audio; failure keeps the local result.
 
+Settings has an **On device only** switch. In this mode, the app never requests OpenAI for transcription, editing, history replay or model refresh. It keeps the key and cloud settings so switching back is reversible. If Parakeet Ultra is not installed, recording still works and the audio stays in history until you retry; the model download is explicit.
+
 ## Screenshots
 
 Real 0.19.2 app captures. Main dictation was captured on API 28 from the accepted signed build; history and settings were recaptured on API 28 with synthetic local test data/responses on 2026-11-10. They do not demonstrate a paid API request or universal cross-app compatibility.

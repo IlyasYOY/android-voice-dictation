@@ -197,4 +197,8 @@
     <string name="offline_cloud_replay">Распознать через OpenAI</string>
     <string name="offline_cloud_failed">Ошибка OpenAI. Локальный текст сохранён.</string>
     <string name="offline_history_missing_model">Аудио сохранено. Офлайн-модель не скачана.</string>
+    <string name="offline_only">Только на устройстве</string>
+    <string name="offline_only_hint">Не отправлять запросы в OpenAI.</string>
+    <string name="offline_only_save_failed">Не удалось сохранить режим распознавания</string>
+    <string name="offline_model_needed">Аудио сохранено. Нужна локальная модель.</string>
 </resources>
