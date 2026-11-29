@@ -80,8 +80,12 @@ class OpenAiTranscriber(
                             }
                             // Bound memory without exposing server messages, audio or credentials in logs/UI.
                             val source = it.body?.source() ?: throw InvalidTranscript()
-                            if (source.request(1_000_001)) throw InvalidTranscript()
-                            val json = JSONObject(source.readUtf8())
+                            val payload = try {
+                                if (source.request(1_000_001)) throw InvalidTranscript()
+                                source.readUtf8()
+                            } catch (e: InvalidTranscript) { throw e }
+                            catch (e: IOException) { throw CloudTransportFailure(e) }
+                            val json = JSONObject(payload)
                             val text = json.opt("text") as? String ?: throw InvalidTranscript()
                             text.trim().ifEmpty { throw InvalidTranscript() }
                         }

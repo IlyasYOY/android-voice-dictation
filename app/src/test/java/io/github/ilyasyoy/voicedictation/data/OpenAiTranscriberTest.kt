@@ -107,6 +107,14 @@ class OpenAiTranscriberTest {
         withContext(Dispatchers.IO) { assertNotNull(server.takeRequest(3, TimeUnit.SECONDS)) }
         task.cancelAndJoin(); assertTrue(task.isCancelled)
     }
+    @Test fun `response body disconnect is a cloud transport failure`() = runBlocking {
+        server.enqueue(MockResponse()
+            .setBody("""{"text":"synthetic transcript"}""")
+            .setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY))
+        try { api.transcribe(audio, "key"); fail() }
+        catch (e: CloudTransportFailure) { assertNotNull(e.cause) }
+        assertEquals(1, server.requestCount)
+    }
     @Test fun `timeout is an IO failure and is not retried`() = runBlocking {
         val quick = OpenAiTranscriber(OkHttpClient.Builder().callTimeout(3, TimeUnit.SECONDS).readTimeout(250, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(false).build(), server.url("/v1/audio/transcriptions"))

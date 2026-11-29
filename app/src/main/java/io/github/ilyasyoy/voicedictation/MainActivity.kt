@@ -88,6 +88,7 @@ class MainActivity : ComponentActivity() {
                 var offlineSettingsRequest by rememberSaveable { mutableStateOf(0) }
                 val historyUi = rememberHistoryUiState()
                 val historyController: HistoryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+                val offlineModel by historyController.offlineModel.collectAsStateWithLifecycle()
                 val processingController: TextProcessingSettingsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 val processingSettings by processingController.state.collectAsStateWithLifecycle()
                 val textModels by processingController.models.collectAsStateWithLifecycle()
@@ -135,6 +136,7 @@ class MainActivity : ComponentActivity() {
                     onPasteKey = if (setupFlow != null) ({ historyOpen = false; pasteSetupKey(true) }) else null, pasteProblem = pasteProblem,
                     onSettingsVisibilityChanged = { settingsOpen = it; if (it) offlineSettingsRequest = 0 },
                     offlineSettingsRequest = offlineSettingsRequest,
+                    offlineModelReady = offlineModel.status == io.github.ilyasyoy.voicedictation.offline.ModelStatus.READY,
                     onExportLogs = ::exportLogs, logExportState = logExportState,
                     textProcessingSettings = processingSettings, onSaveTextProcessing = processingController::save,
                     textModelList = textModels, onRefreshTextModels = processingController::refreshModels,

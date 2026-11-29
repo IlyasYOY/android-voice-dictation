@@ -51,6 +51,7 @@ fun DictationScreen(
     onRefreshTextModels: (() -> Unit)? = null,
     onOpenBilling: () -> Boolean = { false },
     offlineSettingsRequest: Int = 0,
+    offlineModelReady: Boolean = false,
 ) {
     val capacityFull = state.capacityBlocked
     val focus = LocalFocusManager.current
@@ -207,7 +208,7 @@ fun DictationScreen(
                 }
                 }
                 if (state.safetyStopped && state.problem == null) Text(stringResource(R.string.safety_stopped), Modifier.testTag("safety_stopped"))
-                if (state.canRetry) Button(onRetry, Modifier.testTag("retry"), enabled = state.validKey && !state.keyBusy) { Text(stringResource(R.string.retry)) }
+                if (state.canRetry) Button(onRetry, Modifier.testTag("retry"), enabled = (state.validKey || offlineModelReady) && !state.keyBusy) { Text(stringResource(R.string.retry)) }
                 if (state.processingFailed) {
                     OutlinedButton(onSavedRecordings, Modifier.testTag("processing_recovery")) { Text(stringResource(R.string.text_processing_retry_history)) }
                     TextButton(onCopy, Modifier.testTag("copy_original"), enabled = state.originalText.isNotBlank()) { Text(stringResource(R.string.text_processing_copy_original)) }
