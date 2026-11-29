@@ -41,6 +41,15 @@ class VividCurrentRenderingTest {
         finally { images.forEach(Bitmap::recycle) }
         for (visual in states.filter { it != CurrentVisual.RECORDING }) render(visual, forbidden, true).recycle()
     }
+    @Test fun editingUsesDistinctInkGeometryWithoutReadingTheMicrophone() {
+        val noMeter = VoiceLevelSource { error("Only recording may read the meter") }
+        for (motion in listOf(false, true)) {
+            val transcribing = render(CurrentVisual.PROCESSING, noMeter, motion)
+            val editing = render(CurrentVisual.EDITING, noMeter, motion)
+            try { assertFalse(transcribing.sameAs(editing)) }
+            finally { transcribing.recycle(); editing.recycle() }
+        }
+    }
     @Test fun soundChangesSmallControlAndReducedMotionSuppressesIt() {
         val sound = VoiceLevelSource { VoiceLevels(.8f, FloatArray(9) { it / 8f }, 1_000_000_000) }
         for (size in listOf(58, 228)) {

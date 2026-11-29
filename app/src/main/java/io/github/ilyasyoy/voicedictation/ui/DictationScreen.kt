@@ -170,7 +170,7 @@ fun DictationScreen(
                 val cancel: () -> Unit = { controlsOpen = false; onCancel() }
                 CurrentControl(stringResource(if (recording) R.string.stop else if (processing) R.string.current_processing else R.string.record),
                     if (recording) "stop" else if (processing) "processing" else "record",
-                    when { recording -> CurrentVisual.RECORDING; state.keyBusy -> CurrentVisual.CONNECTING; processing -> CurrentVisual.PROCESSING; state.problem != null -> CurrentVisual.ERROR; capacityFull -> CurrentVisual.ATTENTION; else -> CurrentVisual.IDLE },
+                    when { recording -> CurrentVisual.RECORDING; state.keyBusy -> CurrentVisual.CONNECTING; state.phase == Phase.PROCESSING -> CurrentVisual.EDITING; processing -> CurrentVisual.PROCESSING; state.problem != null -> CurrentVisual.ERROR; capacityFull -> CurrentVisual.ATTENTION; else -> CurrentVisual.IDLE },
                     state.audioBusy || !capacityFull,
                     { controlsOpen = false; if (recording) onStop() else if (!processing) onRecord() },
                     size = controlSize, levels = state.voiceLevels,
