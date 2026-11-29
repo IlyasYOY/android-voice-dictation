@@ -1,5 +1,6 @@
 package io.github.ilyasyoy.voicedictation.session
 
+import android.annotation.SuppressLint
 import android.content.Context
 import java.io.IOException
 import kotlinx.coroutines.*
@@ -17,15 +18,16 @@ internal class OpenAiMode(initialLocalOnly: Boolean, private val persist: (Boole
     private val mutable = MutableStateFlow(initialLocalOnly)
     val localOnly = mutable.asStateFlow()
 
-    fun setLocalOnly(value: Boolean): Boolean {
-        val cancelled = synchronized(lock) {
-            if (value == mutable.value) return true
-            if (!persist(value)) return false
-            mutable.value = value
-            if (value) pending.toList().also { pending.clear() } else emptyList()
+    fun setLocalOnly(value: Boolean): Boolean = synchronized(lock) {
+        if (value == mutable.value) return@synchronized true
+        if (!persist(value)) return@synchronized false
+        if (value) {
+            val active = pending.toList()
+            pending.clear()
+            active.forEach { it.cancel(CloudDisabledCancellation()) }
         }
-        cancelled.forEach { it.cancel(CloudDisabledCancellation()) }
-        return true
+        mutable.value = value
+        true
     }
 
     suspend fun <T> request(block: suspend () -> T): T = supervisorScope {
@@ -48,6 +50,8 @@ internal class OpenAiMode(initialLocalOnly: Boolean, private val persist: (Boole
 
     companion object {
         private var instance: OpenAiMode? = null
+        // SharedPreferences.edit(commit = true) returns Unit; this setting needs the disk-write result.
+        @SuppressLint("UseKtx")
         @Synchronized fun get(context: Context): OpenAiMode {
             instance?.let { return it }
             val store = context.applicationContext.getSharedPreferences("openai_mode", Context.MODE_PRIVATE)
