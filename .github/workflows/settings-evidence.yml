@@ -1,0 +1,57 @@
+name: Settings screenshots
+on:
+  push:
+    branches: [evidence/settings-polish]
+permissions:
+  contents: read
+jobs:
+  screenshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947
+      - name: Compile app and instrumentation
+        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Start Android with a synthetic device profile
+        shell: bash
+        run: |
+          if test -e /dev/kvm; then sudo chmod a+rw /dev/kvm; fi
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install emulator "$image" </dev/null
+          printf 'no\n' | avdmanager create avd --force -n screenshot -k "$image"
+          emulator -avd screenshot -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 300 bash -c 'adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb shell input keyevent 82
+          adb shell wm size 900x2100
+          adb shell wm density 400
+          adb shell cmd uimode night yes
+          for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global "$k" 0; done
+      - name: Capture and validate the two settings screens
+        shell: bash
+        run: |
+          app=io.github.ilyasyoy.voicedictation
+          adb install app/build/outputs/apk/debug/app-debug.apk
+          adb install app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          mkdir -p ui-evidence
+          adb shell am instrument -w -r -e class "$app.SettingsPolishTest" -e uiEvidence true "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/instrumentation.log"
+          grep -F 'OK (2 tests)' "$RUNNER_TEMP/instrumentation.log"
+          for name in settings-offline floating-button; do
+            adb exec-out run-as "$app" cat "files/$name.png" > "ui-evidence/$name.png"
+            test "$(file -b --mime-type "ui-evidence/$name.png")" = image/png
+          done
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: settings-screenshots
+          path: |
+            ui-evidence/*.png
+            ${{ runner.temp }}/instrumentation.log
+            ${{ runner.temp }}/emulator.log
+          retention-days: 3
