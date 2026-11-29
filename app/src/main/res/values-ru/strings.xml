@@ -95,7 +95,6 @@
     <string name="current_discard">Удалить текст</string>
     <string name="current_recover">Открыть текст или проблему записи</string>
     <string name="current_dismiss">Свернуть</string>
-  <string name="current_saved_recordings">Звук ожидает отправки: %1$d</string>
   <string name="current_retry_recording">Повторить отправку записи</string>
   <string name="current_discard_recordings">Удалить сохранённый звук</string>
   <string name="current_retry_key_error">Не удалось отправить запись. Откройте настройки приложения, сохраните действующий API key и повторите. Запись сохранена.</string>
@@ -172,7 +171,6 @@
   <string name="floating_turn_off">Выключить</string>
   <string name="floating_revoke">Отозвать доступ</string>
   <string name="floating_about">О доступе</string>
-  <string name="setup_more">Ещё</string>
     <string name="diagnostics_export">Сохранить ZIP с логами</string>
     <string name="diagnostics_saving">Сохранение…</string>
     <string name="diagnostics_saved">Логи сохранены. Приложите ZIP к описанию ошибки.</string>
@@ -207,4 +205,7 @@
     <string name="settings_key_missing">Не задан</string>
     <string name="settings_cloud_notice">Для распознавания аудио и подсказки из словаря могут отправляться в OpenAI. Возможны расходы API.</string>
     <string name="settings_support">Поддержка</string>
+    <string name="floating_saved_audio">Сохранённые записи</string>
+    <string name="offline_model_remove_note">Для офлайн-распознавания нужно будет заново скачать Parakeet Ultra. Записи останутся в истории.</string>
+    <string name="offline_model_remove_confirm">Удалить</string>
 </resources>

@@ -4,10 +4,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ilyasyoy.voicedictation.R
@@ -18,17 +21,11 @@ import io.github.ilyasyoy.voicedictation.offline.ParakeetModel
 internal fun OfflineModelSettings(enabled: Boolean, localOnly: Boolean) {
     val model = ParakeetModel.get(LocalContext.current)
     val state by model.state.collectAsStateWithLifecycle()
-    var manage by rememberSaveable { mutableStateOf(false) }
     SettingsSection(stringResource(R.string.settings_local_model)) {
         SettingsGroup(Modifier.testTag("offline_model_settings")) {
             val name = stringResource(R.string.offline_model_name)
             if (state.status == ModelStatus.READY) {
-                SettingsRow(name, "offline_model_manage", expanded = manage,
-                    detail = stringResource(if (localOnly) R.string.settings_model_downloaded else R.string.settings_model_reserve),
-                    onClick = { manage = !manage })
-                if (manage) TextButton({ model.remove(); manage = false }, Modifier.padding(horizontal = 8.dp), enabled = enabled) {
-                    Text(stringResource(R.string.offline_model_remove))
-                }
+                DownloadedModelRow(name, localOnly, enabled, onRemove = { model.remove() })
             } else Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(name, style = MaterialTheme.typography.bodyLarge)
@@ -53,4 +50,30 @@ internal fun OfflineModelSettings(enabled: Boolean, localOnly: Boolean) {
             }
         }
     }
+}
+
+@Composable
+internal fun DownloadedModelRow(name: String, localOnly: Boolean, enabled: Boolean, onRemove: () -> Unit) {
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    val label = stringResource(R.string.offline_model_remove)
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(if (localOnly) R.string.settings_model_downloaded else R.string.settings_model_reserve),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        IconButton({ confirm = true }, enabled = enabled,
+            modifier = Modifier.size(48.dp).testTag("remove_offline_model").semantics { contentDescription = label }) {
+            DeleteGlyph()
+        }
+    }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(label) },
+        text = { Text(stringResource(R.string.offline_model_remove_note)) },
+        confirmButton = {
+            TextButton({ confirm = false; onRemove() }, enabled = enabled, modifier = Modifier.testTag("confirm_remove_offline_model")) {
+                Text(stringResource(R.string.offline_model_remove_confirm))
+            }
+        },
+        dismissButton = { TextButton({ confirm = false }) { Text(stringResource(android.R.string.cancel)) } })
 }

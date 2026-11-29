@@ -29,14 +29,8 @@ internal fun SetupLayout(title: String, modifier: Modifier = Modifier, titleTag:
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (onBack != null) {
                         val description = stringResource(R.string.setup_back)
-                        val ink = MaterialTheme.colorScheme.onSurface
                         IconButton(onBack, Modifier.semantics { contentDescription = description }.testTag("setup_back")) {
-                            Canvas(Modifier.size(24.dp)) {
-                                val stroke = 2.dp.toPx()
-                                drawLine(ink, Offset(size.width * .75f, size.height * .5f), Offset(size.width * .2f, size.height * .5f), stroke)
-                                drawLine(ink, Offset(size.width * .2f, size.height * .5f), Offset(size.width * .5f, size.height * .2f), stroke)
-                                drawLine(ink, Offset(size.width * .2f, size.height * .5f), Offset(size.width * .5f, size.height * .8f), stroke)
-                            }
+                            BackGlyph()
                         }
                     }
                     Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).testTag(titleTag))
@@ -57,4 +51,15 @@ internal fun SetupCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun SetupPrimary(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     Button(onClick, modifier.fillMaxWidth(), enabled = enabled) { Text(label) }
+}
+
+@Composable
+internal fun BackGlyph() {
+    val ink = LocalContentColor.current
+    Canvas(Modifier.size(24.dp)) {
+        val stroke = 2.dp.toPx()
+        drawLine(ink, Offset(size.width * .75f, size.height * .5f), Offset(size.width * .2f, size.height * .5f), stroke)
+        drawLine(ink, Offset(size.width * .2f, size.height * .5f), Offset(size.width * .5f, size.height * .2f), stroke)
+        drawLine(ink, Offset(size.width * .2f, size.height * .5f), Offset(size.width * .5f, size.height * .8f), stroke)
+    }
 }

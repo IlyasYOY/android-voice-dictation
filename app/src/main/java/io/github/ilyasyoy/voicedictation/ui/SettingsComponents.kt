@@ -1,5 +1,6 @@
 package io.github.ilyasyoy.voicedictation.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -13,6 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -95,11 +99,26 @@ internal fun SettingsRow(title: String, tag: String, detail: String? = null, val
         }
         if (value != null) Text(value, style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(when { external -> "↗"; expanded == true -> "⌃"; expanded == false -> "⌄"; else -> "›" },
-            Modifier.clearAndSetSemantics {}, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val tint = MaterialTheme.colorScheme.onSurfaceVariant
+        if (external) Text("↗", Modifier.clearAndSetSemantics {}, color = tint)
+        else DisclosureChevron(expanded ?: false,
+            if (expanded == null) Modifier.rotate(-90f) else Modifier, tint)
     }
 }
 
 @Composable
 internal fun SettingsDivider() = HorizontalDivider(Modifier.padding(horizontal = 16.dp),
     color = MaterialTheme.colorScheme.outlineVariant)
+
+/** The same chevron as the transcript toggle in History, not a font glyph. */
+@Composable
+internal fun DisclosureChevron(expanded: Boolean, modifier: Modifier = Modifier, color: Color = LocalContentColor.current) {
+    Canvas(modifier.size(20.dp)) {
+        val path = Path().apply {
+            moveTo(size.width * .2f, size.height * if (expanded) .65f else .35f)
+            lineTo(center.x, size.height * if (expanded) .35f else .65f)
+            lineTo(size.width * .8f, size.height * if (expanded) .65f else .35f)
+        }
+        drawPath(path, color, style = Stroke(2.dp.toPx()))
+    }
+}

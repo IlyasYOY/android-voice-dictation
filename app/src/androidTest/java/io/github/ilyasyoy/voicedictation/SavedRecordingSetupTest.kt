@@ -2,6 +2,7 @@ package io.github.ilyasyoy.voicedictation
 
 import io.github.ilyasyoy.voicedictation.session.*
 
+import android.content.Intent
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import org.junit.Rule
 import android.widget.Button
@@ -29,7 +30,8 @@ class SavedRecordingSetupTest {
             retry=scope.launch {recovery.retry {try {awaitCancellation()}finally {withContext(NonCancellable){cleanup.await()}}}}
         }
         try {
-            ActivityScenario.launch(FloatingSetupActivity::class.java).use {scenario->
+            ActivityScenario.launch<FloatingSetupActivity>(Intent(instrumentation.targetContext, FloatingSetupActivity::class.java)
+                .putExtra(FloatingSetupActivity.SHOW_RECORDINGS, true)).use {scenario->
                 compose.waitForIdle()
                 scenario.onActivity {assertFalse(it.findViewById<Button>(R.id.floating_retry_audio).isEnabled)}
                 scenario.recreate()
@@ -51,7 +53,8 @@ class SavedRecordingSetupTest {
         var file=File.createTempFile("setup-guidance-", ".m4a",instrumentation.targetContext.cacheDir).apply {writeText("synthetic fixture")}
         instrumentation.runOnMainSync {recovery.discard();file=recovery.retain(file,RecordingRetryFailure.KEY)}
         try {
-            ActivityScenario.launch(FloatingSetupActivity::class.java).use {scenario->
+            ActivityScenario.launch<FloatingSetupActivity>(Intent(instrumentation.targetContext, FloatingSetupActivity::class.java)
+                .putExtra(FloatingSetupActivity.SHOW_RECORDINGS, true)).use {scenario->
                 compose.waitForIdle()
                 for((failure,message) in listOf(RecordingRetryFailure.KEY to R.string.current_retry_key_error,
                     RecordingRetryFailure.AUTH to R.string.current_retry_key_error,RecordingRetryFailure.NETWORK to R.string.current_retry_network_error)) {
