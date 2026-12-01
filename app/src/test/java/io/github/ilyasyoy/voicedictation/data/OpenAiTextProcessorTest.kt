@@ -25,12 +25,27 @@ class OpenAiTextProcessorTest {
         assertEquals("/v1/responses", request.path); assertEquals("Bearer synthetic-key", request.getHeader("Authorization"))
         val json = JSONObject(request.body.readUtf8())
         assertEquals("gpt-6-luna", json.getString("model")); assertFalse(json.getBoolean("store"))
+        assertEquals("default", json.getString("service_tier"))
         assertFalse(json.has("tools")); assertFalse(json.has("conversation")); assertFalse(json.has("previous_response_id"))
         assertTrue(json.getString("instructions").contains("Shorten")); assertFalse(json.getString("instructions").contains(original))
         val input = json.getJSONArray("input").getJSONObject(0)
         assertEquals("user", input.getString("role")); assertEquals(original, JSONObject(input.getString("content")).getString("transcript"))
         assertEquals(1, server.requestCount)
     }
+    @Test fun fastModeIsOnlySentForLuna() = runBlocking {
+        server.enqueue(MockResponse().setBody(response()))
+        processor.process("Original", "synthetic", TextProcessingSettings(true, lunaFastMode = true))
+        val fastRequest = JSONObject(server.takeRequest(3, TimeUnit.SECONDS)!!.body.readUtf8())
+        assertEquals("fast", fastRequest.getString("service_tier"))
+        assertEquals(TextModels.LUNA, fastRequest.getString("model"))
+
+        server.enqueue(MockResponse().setBody(response()))
+        processor.process("Original", "synthetic", TextProcessingSettings(true, model = "gpt-6.1-sol", lunaFastMode = true))
+        val otherModelRequest = JSONObject(server.takeRequest(3, TimeUnit.SECONDS)!!.body.readUtf8())
+        assertFalse(otherModelRequest.has("service_tier"))
+        assertEquals(2, server.requestCount)
+    }
+
     @Test fun errorsRedirectAndIncompleteOrRefusedOutputNeverRetryOrSilentlyReturnPartialText() = runBlocking {
         for (status in listOf(401, 403, 429, 500, 503, 307)) {
             server.enqueue(MockResponse().setResponseCode(status).setHeader("Location", server.url("/unexpected")).setBody("private details"))

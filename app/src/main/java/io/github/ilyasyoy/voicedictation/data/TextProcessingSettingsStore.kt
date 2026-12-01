@@ -10,13 +10,15 @@ internal class TextProcessingSettingsStore(private val file: File, private val c
         val values = Properties().apply { file.inputStream().use { load(it) } }
         check(values.getProperty("format") == "1")
         return TextProcessingSettings(values.getProperty("enabled").toBooleanStrict(),
-            checkNotNull(values.getProperty("model")), checkNotNull(values.getProperty("prompt"))).also { check(it.valid) }
+            checkNotNull(values.getProperty("model")), checkNotNull(values.getProperty("prompt")),
+            lunaFastMode = values.getProperty("lunaFastMode") == "true").also { check(it.valid) }
     }
     fun save(settings: TextProcessingSettings) {
         require(settings.valid)
         val values = Properties().apply {
             setProperty("format", "1"); setProperty("enabled", settings.enabled.toString())
             setProperty("model", settings.model); setProperty("prompt", settings.prompt)
+            setProperty("lunaFastMode", settings.lunaFastMode.toString())
         }
         commit.write(file, values)
     }

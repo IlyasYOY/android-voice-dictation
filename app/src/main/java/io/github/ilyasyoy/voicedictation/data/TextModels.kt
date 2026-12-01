@@ -14,7 +14,8 @@ import org.json.JSONObject
 
 /** Documented text/Responses models. /models does not return endpoint capabilities. */
 object TextModels {
-    const val DEFAULT = "gpt-6-luna"
+    const val LUNA = "gpt-6-luna"
+    const val DEFAULT = LUNA
     private val names = linkedMapOf(
         DEFAULT to "GPT-6 Luna", "gpt-6.1-sol" to "GPT-6.1 Sol", "gpt-6.1-terra" to "GPT-6.1 Terra",
         "gpt-6-sol" to "GPT-6 Sol", "gpt-6-astra" to "GPT-6 Astra",

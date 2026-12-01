@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,6 +56,7 @@ internal fun TextProcessingSettingsCard(settings: TextProcessingSettings?, enabl
             var active by rememberSaveable(settings) { mutableStateOf(settings?.enabled ?: false) }
             var model by rememberSaveable(settings) { mutableStateOf(settings?.model ?: TextModels.DEFAULT) }
             var prompt by rememberSaveable(settings) { mutableStateOf(settings?.prompt ?: TextProcessingSettings.DEFAULT_PROMPT) }
+            var lunaFastMode by rememberSaveable(settings) { mutableStateOf(settings?.lunaFastMode ?: false) }
             var failed by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -78,10 +80,24 @@ internal fun TextProcessingSettingsCard(settings: TextProcessingSettings?, enabl
                     style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.text_models_notice), style = MaterialTheme.typography.bodySmall)
             }
+            if (model == TextModels.LUNA) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("processing_luna_fast")
+                    .toggleable(value = lunaFastMode, enabled = enabled, role = Role.Checkbox,
+                        onValueChange = { lunaFastMode = it; failed = false }),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(lunaFastMode, onCheckedChange = null, enabled = enabled)
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(stringResource(R.string.text_processing_luna_fast))
+                        Text(stringResource(R.string.text_processing_luna_fast_hint),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             OutlinedTextField(prompt, { prompt = it; failed = false }, Modifier.fillMaxWidth().testTag("processing_prompt"),
                 label = { Text(stringResource(R.string.text_processing_prompt)) }, minLines = 3, maxLines = 7, enabled = enabled,
                 supportingText = { Text(stringResource(R.string.text_processing_prompt_hint)) }, isError = prompt.length > 8000)
-            val candidate = TextProcessingSettings(active, model, prompt)
+            val candidate = TextProcessingSettings(active, model, prompt, lunaFastMode = lunaFastMode)
             Button({ failed = !onSave(candidate) }, enabled = enabled && candidate.valid && candidate != settings,
                 modifier = Modifier.fillMaxWidth().testTag("save_processing_settings")) {
                 Text(stringResource(R.string.text_processing_save))
