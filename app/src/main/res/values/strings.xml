@@ -3,6 +3,8 @@
   <string name="text_processing_cancel">Cancel text processing and keep recognized text</string>
   <string name="text_processing_title">Text post-processing</string>
   <string name="text_processing_notice">Uses your saved OpenAI key for a separate text request after recognition. Each attempt may have an additional API cost. Audio is not uploaded again.</string>
+  <string name="text_processing_luna_fast">Fast mode</string>
+  <string name="text_processing_luna_fast_hint">Faster text processing. Tokens cost 2× as much.</string>
   <string name="text_processing_enable">Enable after recognition</string>
   <string name="text_processing_model">Text model</string>
   <string name="text_processing_prompt">Editing prompt</string>

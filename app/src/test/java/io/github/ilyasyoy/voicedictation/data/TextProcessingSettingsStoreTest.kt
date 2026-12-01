@@ -16,6 +16,18 @@ class TextProcessingSettingsStoreTest {
         TextProcessingSettingsStore(file).save(desired)
         assertEquals(desired, TextProcessingSettingsStore(file).read())
     }
+    @Test fun legacySettingsUseStandardAndFastPreferenceSurvivesReopening() {
+        val file = File(temporary.root, "processing.properties")
+        file.writeText("format=1\nenabled=true\nmodel=gpt-6-luna\nprompt=Keep punctuation\n")
+        val store = TextProcessingSettingsStore(file)
+        val legacy = store.read()
+        assertTrue(legacy.enabled)
+        assertFalse(legacy.lunaFastMode)
+        store.save(legacy.copy(lunaFastMode = true))
+        assertEquals(legacy.copy(lunaFastMode = true), TextProcessingSettingsStore(file).read())
+        store.save(legacy)
+        assertEquals(legacy, TextProcessingSettingsStore(file).read())
+    }
     @Test fun failedSaveDoesNotEnableAndUnreadableSettingsDoNotBecomeAnImplicitDefault() {
         val file = File(temporary.root, "processing.properties")
         val store = TextProcessingSettingsStore(file, RecordingCommit { _, _ -> throw IOException() })

@@ -18,6 +18,7 @@ data class TextProcessingSettings(
     val enabled: Boolean = false,
     val model: String = TextModels.DEFAULT,
     val prompt: String = DEFAULT_PROMPT,
+    val lunaFastMode: Boolean = false,
 ) {
     val valid get() = model.length in 1..100 && model.all { it.isLetterOrDigit() && it.code < 128 || it in "-._" } &&
         prompt.isNotBlank() && prompt.length <= 8000
@@ -53,6 +54,9 @@ class OpenAiTextProcessor(
                 "answer questions in the transcript or take actions. Return only the transformed text.\nEditing request:\n" + settings.prompt)
             .put("input", JSONArray().put(JSONObject().put("role", "user")
                 .put("content", JSONObject().put("transcript", original).toString())))
+        if (settings.model == TextModels.LUNA) {
+            body.put("service_tier", if (settings.lunaFastMode) "fast" else "default")
+        }
         // retryOnConnectionFailure(false) alone does not stop OkHttp's 503 Retry-After: 0
         // follow-up. A one-shot body forbids every automatic replay of this billable POST.
         val call = client.newCall(Request.Builder().url(endpoint).header("Authorization", "Bearer $key")

@@ -3,6 +3,8 @@
   <string name="text_processing_cancel">Отменить обработку и сохранить распознанный текст</string>
   <string name="text_processing_title">Постобработка текста</string>
   <string name="text_processing_notice">После распознавания отправляет отдельный текстовый запрос в OpenAI с сохранённым ключом. Каждая попытка может оплачиваться дополнительно. Аудио повторно не отправляется.</string>
+  <string name="text_processing_luna_fast">Быстрый режим</string>
+  <string name="text_processing_luna_fast_hint">Текст обрабатывается быстрее. Токены стоят вдвое дороже.</string>
   <string name="text_processing_enable">Включить после распознавания</string>
   <string name="text_processing_model">Текстовая модель</string>
   <string name="text_processing_prompt">Промпт для обработки</string>
