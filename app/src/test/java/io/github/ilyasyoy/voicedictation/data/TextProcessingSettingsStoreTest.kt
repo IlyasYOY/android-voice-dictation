@@ -23,8 +23,9 @@ class TextProcessingSettingsStoreTest {
         val legacy = store.read()
         assertTrue(legacy.enabled)
         assertFalse(legacy.lunaFastMode)
-        store.save(legacy.copy(lunaFastMode = true))
-        assertEquals(legacy.copy(lunaFastMode = true), TextProcessingSettingsStore(file).read())
+        assertFalse(legacy.onlyWhenNeeded)
+        store.save(legacy.copy(lunaFastMode = true, onlyWhenNeeded = true))
+        assertEquals(legacy.copy(lunaFastMode = true, onlyWhenNeeded = true), TextProcessingSettingsStore(file).read())
         store.save(legacy)
         assertEquals(legacy, TextProcessingSettingsStore(file).read())
     }

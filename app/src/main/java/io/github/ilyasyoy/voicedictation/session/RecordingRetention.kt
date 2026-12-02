@@ -27,6 +27,7 @@ interface RecordingRetention {
     fun draftSourceAvailable():Boolean = true
     fun beginProcessing(settings: io.github.ilyasyoy.voicedictation.data.TextProcessingSettings) = Unit
     fun completedProcessing(text: String) = Unit
+    fun skippedProcessing() = Unit
     fun endProcessing(interrupted: Boolean = false) = Unit
 }
 
@@ -52,6 +53,9 @@ internal class StoredRecordingRetention(private val open: () -> RecordingReposit
     }
     override fun completedProcessing(text: String) = stored {
         check(repository.completeProcessing(checkNotNull(processing), text)); processing = null
+    }
+    override fun skippedProcessing() = stored {
+        check(repository.skipProcessing(checkNotNull(processing))); processing = null
     }
     override fun endProcessing(interrupted: Boolean) = stored {
         val token = processing

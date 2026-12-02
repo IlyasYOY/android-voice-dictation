@@ -308,7 +308,14 @@ private fun HistoryMessage(record: SavedRecording, state: RecordingRecoveryState
                         ({ onProcess(record.id) }) else null
                     val actions: @Composable (String, String) -> Unit = { value, label ->
                         TranscriptActions(value, label, { onCopy(value) }, "history_copy_${record.id}", process,
-                            "process_text_${record.id}", !owned && !state.retrying)
+                            "process_text_${record.id}", !owned && !state.retrying, processTextLabel = record.editingSkipped)
+                    }
+                    if (record.editingSkipped) {
+                        Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
+                            Text(stringResource(R.string.text_processing_skipped),
+                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp).testTag("history_editing_skipped_${record.id}"),
+                                style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                     if (record.processingStatus == TextProcessingStatus.NONE)
                         TranscriptBody(text, onEdit, { onCopy(text) }, "history_text_${record.id}", "history_copy_${record.id}",
@@ -431,7 +438,8 @@ private fun TranscriptToggle(expanded: Boolean, onToggle: () -> Unit, tag: Strin
 
 @Composable
 private fun TranscriptActions(text: String, copyLabel: String, onCopy: () -> Unit, copyTag: String,
-    onProcess: (() -> Unit)? = null, processTag: String = "process_text", processEnabled: Boolean = true) {
+    onProcess: (() -> Unit)? = null, processTag: String = "process_text", processEnabled: Boolean = true,
+    processTextLabel: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         FilledTonalIconButton(onCopy, enabled = text.isNotBlank(), modifier = Modifier.size(48.dp).testTag(copyTag)
@@ -447,6 +455,12 @@ private fun TranscriptActions(text: String, copyLabel: String, onCopy: () -> Uni
             }
         }
         onProcess?.let { process ->
+            if (processTextLabel) {
+                FilledTonalButton(process, enabled = processEnabled, modifier = Modifier.testTag(processTag)) {
+                    Text(stringResource(R.string.text_processing_apply))
+                }
+                return@let
+            }
             val label = stringResource(R.string.text_processing_repeat)
             FilledIconButton(process, enabled = processEnabled,
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer,

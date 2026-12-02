@@ -57,6 +57,7 @@ internal fun TextProcessingSettingsCard(settings: TextProcessingSettings?, enabl
             var model by rememberSaveable(settings) { mutableStateOf(settings?.model ?: TextModels.DEFAULT) }
             var prompt by rememberSaveable(settings) { mutableStateOf(settings?.prompt ?: TextProcessingSettings.DEFAULT_PROMPT) }
             var lunaFastMode by rememberSaveable(settings) { mutableStateOf(settings?.lunaFastMode ?: false) }
+            var onlyWhenNeeded by rememberSaveable(settings) { mutableStateOf(settings?.onlyWhenNeeded ?: false) }
             var failed by remember { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -94,10 +95,25 @@ internal fun TextProcessingSettingsCard(settings: TextProcessingSettings?, enabl
                     }
                 }
             }
+            if (active) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("processing_only_when_needed")
+                    .toggleable(value = onlyWhenNeeded, enabled = enabled, role = Role.Switch,
+                        onValueChange = { onlyWhenNeeded = it; failed = false }),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.text_processing_only_when_needed))
+                        Text(stringResource(R.string.text_processing_only_when_needed_hint),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(onlyWhenNeeded, onCheckedChange = null, enabled = enabled)
+                }
+            }
             OutlinedTextField(prompt, { prompt = it; failed = false }, Modifier.fillMaxWidth().testTag("processing_prompt"),
                 label = { Text(stringResource(R.string.text_processing_prompt)) }, minLines = 3, maxLines = 7, enabled = enabled,
                 supportingText = { Text(stringResource(R.string.text_processing_prompt_hint)) }, isError = prompt.length > 8000)
-            val candidate = TextProcessingSettings(active, model, prompt, lunaFastMode = lunaFastMode)
+            val candidate = TextProcessingSettings(active, model, prompt, lunaFastMode = lunaFastMode, onlyWhenNeeded = onlyWhenNeeded)
             Button({ failed = !onSave(candidate) }, enabled = enabled && candidate.valid && candidate != settings,
                 modifier = Modifier.fillMaxWidth().testTag("save_processing_settings")) {
                 Text(stringResource(R.string.text_processing_save))

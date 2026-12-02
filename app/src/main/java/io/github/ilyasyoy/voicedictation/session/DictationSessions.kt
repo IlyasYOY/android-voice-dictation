@@ -52,7 +52,12 @@ internal object DictationSessions {
             localReady = { fileTranscriber == null && offline.ready },
             textProcessor = textProcessing(app),
             hasNetwork = { hasNetwork(app) },
-            localOnly = { OpenAiMode.get(app).localOnly.value })
+            localOnly = { OpenAiMode.get(app).localOnly.value },
+            textEditingDecision = OpenAiTextEditingDecision().let { provider ->
+                TextEditingDecision { text, key, settings ->
+                    OpenAiMode.get(app).request { provider.canLeaveUnchanged(text, key, settings) }
+                }
+            })
     }
 
     private fun hasNetwork(context: Context) =

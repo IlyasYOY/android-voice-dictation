@@ -21,6 +21,8 @@ data class DictationState(
     val processedText: String = "",
     val processingFailed: Boolean = false,
     val onDevice: Boolean = false,
+    val checkingEdit: Boolean = false,
+    val editingSkipped: Boolean = false,
 ) {
     val audioBusy get() = phase in setOf(Phase.RECORDING, Phase.TRANSCRIBING, Phase.PROCESSING)
     val busy get() = audioBusy || keyBusy

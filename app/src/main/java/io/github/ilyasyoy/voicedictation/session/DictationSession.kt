@@ -9,6 +9,8 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,6 +36,7 @@ class DictationSession(
     private val localReady: () -> Boolean = { false },
     private val hasNetwork: () -> Boolean = { true },
     private val localOnly: () -> Boolean = { false },
+    private val textEditingDecision: TextEditingDecision = TextEditingDecision { _, _, _ -> false },
 ) : AutoCloseable {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private var closed = false
@@ -152,7 +155,7 @@ class DictationSession(
         catch (_: HistoryCapacityReached) { capacityReached(); return }
         catch (_: Exception) { error(Problem.LOCAL_STORAGE); return }
         update { it.copy(problem = null, seconds = 0, canRetry = false, safetyStopped = false, onDevice = false) }
-        update { it.copy(originalText = "", processedText = "", processingFailed = false) }
+        update { it.copy(originalText = "", processedText = "", processingFailed = false, editingSkipped = false, checkingEdit = false) }
         val current = ++generation
         try {
             recorder.start { scope.launch { if (current == generation) safetyStop() } }
@@ -205,7 +208,7 @@ class DictationSession(
         if(recording && audio!=null)runCatching {recordings.stopped(audio,state.value.seconds)}.onFailure { Diagnostics.failure(DiagnosticArea.SESSION, DiagnosticAction.STORAGE, it) }
         val released=audio?.let { runCatching { recordings.release(it) }.isSuccess } ?: true
         pendingAudio=null
-        update { it.copy(phase=if(it.text.isBlank())Phase.IDLE else Phase.RESULT,problem=if(released)null else Problem.LOCAL_STORAGE,canRetry=false) }
+        update { it.copy(phase=if(it.text.isBlank())Phase.IDLE else Phase.RESULT,problem=if(released)null else Problem.LOCAL_STORAGE,canRetry=false,checkingEdit=false,editingSkipped=false) }
         return audio?.takeIf {it.exists()}
     }
     private fun upload() {
@@ -256,7 +259,23 @@ class DictationSession(
                     if (processingOptions.enabled) {
                         // Never publish RESULT (the overlay insertion trigger) for the intermediate words.
                         recordings.beginProcessing(processingOptions)
-                        update { it.copy(phase = Phase.PROCESSING) }
+                        val skip = if (processingOptions.onlyWhenNeeded) coroutineScope {
+                            // Retain the recognition visual for fast checks; don't flash a new glyph.
+                            val reveal = launch {
+                                delay(160)
+                                if (current == generation && !closed) update { it.copy(checkingEdit = true) }
+                            }
+                            try { textEditingDecision.shouldSkip(text, key, processingOptions) }
+                            finally { reveal.cancel() }
+                        } else false
+                        ensureActive()
+                        if (current != generation || closed) return@launch
+                        if (skip) {
+                            recordings.skippedProcessing()
+                            update { it.copy(phase = Phase.RESULT, canRetry = false, checkingEdit = false, editingSkipped = true) }
+                            return@launch
+                        }
+                        update { it.copy(phase = Phase.PROCESSING, checkingEdit = false) }
                         val processed = textProcessor.process(text, key, processingOptions)
                         if (current != generation || closed) return@launch
                         if (processed.isBlank()) throw InvalidTranscript()
@@ -271,7 +290,7 @@ class DictationSession(
                 val problem=problem(e)
                 if (recognized) {
                     runCatching { recordings.endProcessing() }
-                    update { it.copy(phase = Phase.ERROR, problem = problem, canRetry = false, processingFailed = true) }
+                    update { it.copy(phase = Phase.ERROR, problem = problem, canRetry = false, processingFailed = true, checkingEdit = false) }
                     return@launch
                 }
                 val retained=runCatching { recordings.failed(audio,problem) }.isSuccess
@@ -300,7 +319,7 @@ class DictationSession(
         persistDraft(state.value.text)
         releaseWork()
         runCatching { recorder.cancel() }.onFailure { Diagnostics.failure(DiagnosticArea.RECORDER, DiagnosticAction.CANCEL, it) }; val removed=discardAudio()
-        update { it.copy(phase = if (it.text.isBlank()) Phase.IDLE else Phase.RESULT, problem = if(removed && !unpersistedDraft)null else Problem.LOCAL_STORAGE, canRetry = false, safetyStopped = false, processingFailed = false) }
+        update { it.copy(phase = if (it.text.isBlank()) Phase.IDLE else Phase.RESULT, problem = if(removed && !unpersistedDraft)null else Problem.LOCAL_STORAGE, canRetry = false, safetyStopped = false, processingFailed = false, checkingEdit = false, editingSkipped = false) }
     }
     private fun discardAudio(): Boolean {
         val audio=pendingAudio ?: return true

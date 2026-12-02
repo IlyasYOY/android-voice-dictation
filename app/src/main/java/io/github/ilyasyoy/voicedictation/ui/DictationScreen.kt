@@ -223,9 +223,9 @@ fun DictationScreen(
                 val cancelLabel = stringResource(R.string.floating_cancel)
                 val cancelDescription = stringResource(if (state.phase == Phase.PROCESSING) R.string.text_processing_cancel else R.string.cancel)
                 val cancel: () -> Unit = { controlsOpen = false; onCancel() }
-                CurrentControl(stringResource(if (recording) R.string.stop else if (processing && state.onDevice) R.string.offline_source_description else if (processing) R.string.current_processing else R.string.record),
+                CurrentControl(stringResource(if (recording) R.string.stop else if (processing && state.onDevice) R.string.offline_source_description else if (state.checkingEdit) R.string.text_processing_checking else if (processing) R.string.current_processing else R.string.record),
                     if (recording) "stop" else if (processing) "processing" else "record",
-                    when { recording -> CurrentVisual.RECORDING; state.keyBusy -> CurrentVisual.CONNECTING; state.phase == Phase.PROCESSING -> CurrentVisual.EDITING; processing && state.onDevice -> CurrentVisual.ON_DEVICE; processing -> CurrentVisual.PROCESSING; state.problem != null -> CurrentVisual.ERROR; capacityFull -> CurrentVisual.ATTENTION; else -> CurrentVisual.IDLE },
+                    when { recording -> CurrentVisual.RECORDING; state.keyBusy -> CurrentVisual.CONNECTING; state.checkingEdit -> CurrentVisual.CHECKING; state.phase == Phase.PROCESSING -> CurrentVisual.EDITING; processing && state.onDevice -> CurrentVisual.ON_DEVICE; processing -> CurrentVisual.PROCESSING; state.problem != null -> CurrentVisual.ERROR; capacityFull -> CurrentVisual.ATTENTION; else -> CurrentVisual.IDLE },
                     state.audioBusy || !capacityFull,
                     { controlsOpen = false; if (recording) onStop() else if (!processing) onRecord() },
                     size = controlSize, levels = state.voiceLevels,
@@ -251,7 +251,7 @@ fun DictationScreen(
                 }
                 if (state.phase !in setOf(Phase.IDLE, Phase.RESULT, Phase.ERROR)) Text(stringResource(when (state.phase) {
                     Phase.RECORDING -> R.string.recording
-                    Phase.TRANSCRIBING -> R.string.transcribing
+                    Phase.TRANSCRIBING -> if (state.checkingEdit) R.string.text_processing_checking else R.string.transcribing
                     Phase.PROCESSING -> R.string.text_processing
                     else -> R.string.error
                 }), Modifier.testTag("status"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

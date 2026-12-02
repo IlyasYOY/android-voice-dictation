@@ -8,7 +8,7 @@ import android.os.SystemClock
 import kotlin.math.*
 import io.github.ilyasyoy.voicedictation.audio.*
 
-internal enum class CurrentVisual { IDLE, CONNECTING, RECORDING, PROCESSING, ON_DEVICE, EDITING, ATTENTION, ERROR }
+internal enum class CurrentVisual { IDLE, CONNECTING, RECORDING, PROCESSING, ON_DEVICE, CHECKING, EDITING, KEPT_UNCHANGED, ATTENTION, ERROR }
 
 /** Shared state palette and PCM-reactive shape. No microphone, network, or PCM ownership here. */
 internal class CurrentDrawable : Drawable(), Animatable {
@@ -140,6 +140,22 @@ internal class CurrentDrawable : Drawable(), Animatable {
         val reveal = editMix * editMix * (3f - 2f * editMix)
         paint.alpha = (opacity * (1f - reveal)).toInt()
         paint.strokeWidth = max(1f,w*.006f)
+        if (visual == CurrentVisual.CHECKING || visual == CurrentVisual.KEPT_UNCHANGED) {
+            paint.alpha = opacity
+            if (visual == CurrentVisual.CHECKING) {
+                paint.style = Paint.Style.FILL
+                repeat(3) { i -> canvas.drawCircle(x + (i - 1) * w * .105f, y, w * .025f, paint) }
+            } else {
+                paint.strokeWidth = max(1f, w * .036f)
+                paint.strokeJoin = Paint.Join.ROUND
+                path.reset()
+                path.moveTo(x - w * .107f, y + w * .002f)
+                path.lineTo(x - w * .034f, y + w * .075f)
+                path.lineTo(x + w * .115f, y - w * .075f)
+                canvas.drawPath(path, paint)
+            }
+            return
+        }
         if (reveal < 1f) repeat(4) { line ->
             path.reset()
             for (i in 0..64) {

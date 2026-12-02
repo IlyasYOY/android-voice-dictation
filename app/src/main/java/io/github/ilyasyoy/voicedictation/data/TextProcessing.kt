@@ -19,6 +19,7 @@ data class TextProcessingSettings(
     val model: String = TextModels.DEFAULT,
     val prompt: String = DEFAULT_PROMPT,
     val lunaFastMode: Boolean = false,
+    val onlyWhenNeeded: Boolean = false,
 ) {
     val valid get() = model.length in 1..100 && model.all { it.isLetterOrDigit() && it.code < 128 || it in "-._" } &&
         prompt.isNotBlank() && prompt.length <= 8000
