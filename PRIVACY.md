@@ -9,7 +9,7 @@ Applies to the Android app in main as reviewed on 2026-11-10 (0.19.2). This desc
 | Audio and original/processed text | App-private, no-backup recording repository. Record starts locally. When a new recording is kept, the configurable count limit (100 by default) removes the oldest saved entries and their audio and text. Changing the limit alone does not remove existing entries. Audio and text are **not separately encrypted by the app**; Android app isolation/device storage protection still apply. |
 | API key | AES-GCM ciphertext plus a random IV in private preferences; encryption key in Android Keystore. Forget key removes the payload and Keystore alias, not your saved history. This does not protect against every rooted/compromised device or process inspection. |
 | Vocabulary | App-private no-backup vocabulary repository. Terms persist until you change/delete them. |
-| Text editing settings | Model, enablement and prompt in a private settings file. A prompt can contain personal data; it is not an API key and is not encrypted by this settings store. |
+| Text editing settings | Model, editing options and prompt in a private settings file. A prompt can contain personal data; it is not an API key and is not encrypted by this settings store. |
 | Floating-control position and preferences | Private local preferences. |
 | Diagnostics | A bounded app-private no-backup event store; details below. |
 
@@ -19,13 +19,14 @@ The manifest disables Android backup, and both backup rule files exclude cloud b
 
 Downloading Parakeet Ultra from Settings sends only requests for fixed, integrity-checked model files to Hugging Face. It does not send audio, vocabulary, history, or the API key. Installed model files live in app-private no-backup storage. Local inference reads the saved audio and vocabulary on-device and skips the optional online editing step. If the cloud request already started before fallback, audio may have reached OpenAI; fallback does not retract it. An explicit OpenAI replay sends the original audio as usual.
 
-**Settings → Recognition → Offline** disables new OpenAI API requests, including recognition, manual history replay, text editing and model list refresh. Switching on cancels outstanding requests, but cannot recall bytes transmitted before the change. The saved key is not deleted. Explicitly downloading Parakeet still connects to its model host and is separate from speech processing.
+**Settings → Recognition → Offline** disables new OpenAI API requests, including recognition, manual history replay, text checks, text editing and model list refresh. Switching on cancels outstanding requests, but cannot recall bytes transmitted before the change. The saved key is not deleted. Explicitly downloading Parakeet still connects to its model host and is separate from speech processing.
 
 Release composition uses HTTPS `api.openai.com` directly, with the saved key in the Authorization header. The network client disables redirects and automatic retries; history retries are explicit actions. Standard network metadata such as the source IP reaches the provider.
 
 | Action | Request/data |
 | --- | --- |
 | Stop a recording with a usable key, or explicitly retry saved audio | One multipart POST to `/v1/audio/transcriptions`: recorded M4A audio, model `gpt-transcribe`, output format and any saved vocabulary terms as `keywords[]`. Audio is not continuously streamed. |
+| **Only when needed** enabled for online automatic editing | An additional POST to `/v1/decisions` with the recognised transcript and the editing prompt. No audio, history, or vocabulary list is attached. A confident skip avoids the text-editing request; uncertainty or a failed check falls back to normal editing. This check may incur API charges and is never used for manual history edits. |
 | Enabled text post-processing after recognition, or explicitly reprocess a history item | A separate POST to `/v1/responses`: the original transcript, selected model and editing prompt, with `store:false`. No audio, tools or conversation history is attached. This may incur additional API charges. |
 | Refresh model list | Explicit authenticated GET `/v1/models`; no dictation or prompt is attached. Opening settings alone does not make this request. |
 | Billing button | Opens the official OpenAI billing page in an external browser. The fixed URL contains no API key or dictation. Browser/account cookies are managed by that browser and OpenAI. |
