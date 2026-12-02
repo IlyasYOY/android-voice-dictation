@@ -1,5 +1,6 @@
 package io.github.ilyasyoy.voicedictation.data
 
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
@@ -14,7 +15,7 @@ class OpenAiTextEditingDecisionTest {
     private fun answer(probability: String) =
         """{"answers":[{"type":"predicate","name":"leave_unchanged","probability":$probability}]}"""
 
-    @Test fun oneTextOnlyRequestUsesLunaAndTheSameEditingPrompt() = runBlocking {
+    @Test fun oneTextOnlyRequestUsesLunaWithDedicatedDisfluencyRules() = runBlocking {
         MockWebServer().use { server ->
             server.start()
             server.enqueue(MockResponse().setBody(answer("0.96")))
@@ -29,7 +30,9 @@ class OpenAiTextEditingDecisionTest {
             assertFalse(json.has("service_tier"))
             assertEquals(text, JSONObject(json.getString("input")).getString("transcript"))
             val instructions = json.getJSONArray("questions").getJSONObject(0).getString("instructions")
-            assertTrue(instructions.endsWith(settings.prompt))
+            assertFalse(instructions.contains(settings.prompt))
+            assertTrue(instructions.contains("explicit self-correction"))
+            assertTrue(instructions.contains("meaningful hedges"))
             assertFalse(instructions.contains(text))
             assertEquals(1, server.requestCount)
         }
@@ -47,6 +50,18 @@ class OpenAiTextEditingDecisionTest {
             server.enqueue(MockResponse().setBody(answer("0.99")))
             assertFalse(client.shouldSkip("Synthetic", "synthetic", settings))
             assertEquals(5, server.requestCount)
+        }
+    }
+
+    @Test fun deadlineCancelsTheCallAndIsReportedAsTimeout() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setBody(answer("0.99")).setBodyDelay(2, TimeUnit.SECONDS))
+            val client = OpenAiTextEditingDecision(endpoint = server.url("/v1/decisions"), timeoutMillis = 500)
+            val error = runCatching { client.canLeaveUnchanged("Synthetic", "synthetic", settings) }
+                .exceptionOrNull()
+            assertTrue(error is SocketTimeoutException)
+            assertEquals(1, server.requestCount)
         }
     }
 }

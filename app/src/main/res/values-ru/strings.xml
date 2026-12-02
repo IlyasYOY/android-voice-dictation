@@ -211,7 +211,7 @@
     <string name="offline_model_remove_note">Для офлайн-распознавания нужно будет заново скачать Parakeet Ultra. Записи останутся в истории.</string>
     <string name="offline_model_remove_confirm">Удалить</string>
     <string name="text_processing_only_when_needed">Только при необходимости</string>
-    <string name="text_processing_only_when_needed_hint">OpenAI проверяет текст и пропускает редактуру, если правки не нужны.</string>
+    <string name="text_processing_only_when_needed_hint">OpenAI ищет явные самоисправления, сбившиеся фразы и слова-паразиты. Запустить свой промпт вручную можно в истории.</string>
     <string name="text_processing_checking">Проверяем текст</string>
     <string name="text_processing_skipped">Без правок</string>
     <string name="text_processing_apply">Обработать текст</string>
