@@ -83,7 +83,8 @@ class FloatingDictationService : AccessibilityService() {
     }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // React to a text update, but never consume event.text/source or resample on animation ticks.
-        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) contextDirty = true
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
+            event.packageName?.toString() == contextEditor?.packageName) contextDirty = true
         scheduleRefresh()
     }
     private fun scheduleRefresh(delay: Long = 150) {

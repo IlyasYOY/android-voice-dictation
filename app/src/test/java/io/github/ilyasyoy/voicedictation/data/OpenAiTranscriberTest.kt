@@ -40,9 +40,13 @@ class OpenAiTranscriberTest {
         val vocabulary = OpenAiTranscriber(endpoint = server.url("/v1/audio/transcriptions"), keywords = { listOf("Rex") })
         server.enqueue(MockResponse().setBody("""{"text":"navigator"}"""))
         assertEquals("navigator", vocabulary.transcribe(audio, "test", "Nearby term: Neovim"))
-        val body = server.takeRequest(3, TimeUnit.SECONDS)!!.body.readUtf8()
-        assertTrue(body.contains("name=\"prompt\"" + "\r\n\r\nNearby term: Neovim\r\n"))
-        assertTrue(body.contains("name=\"keywords[]\"" + "\r\n\r\nRex\r\n"))
+        val request = server.takeRequest(3, TimeUnit.SECONDS)!!
+        val boundary = request.getHeader("Content-Type")!!.substringAfter("boundary=").trim('"')
+        val parts = request.body.readUtf8().split("--$boundary")
+        fun value(name: String): String = parts.single { it.contains("name=\"$name\"") }
+            .substringAfter("\r\n\r\n").removeSuffix("\r\n")
+        assertEquals("Nearby term: Neovim", value("prompt"))
+        assertEquals("Rex", value("keywords[]"))
         assertEquals(1, server.requestCount)
     }
 
