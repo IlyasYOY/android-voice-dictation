@@ -21,7 +21,10 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.Response
 import org.json.JSONObject
 
-fun interface Transcriber { suspend fun transcribe(audio: File, key: String): String }
+fun interface Transcriber {
+    suspend fun transcribe(audio: File, key: String): String
+    suspend fun transcribe(audio: File, key: String, contextPrompt: String?): String = transcribe(audio, key)
+}
 class ApiFailure(val status: Int, val unavailable: Boolean = false) : IOException()
 class InvalidTranscript : IOException()
 internal class CloudTransportFailure(cause: IOException) : IOException(cause)
@@ -35,10 +38,12 @@ class OpenAiTranscriber(
     private val endpoint: HttpUrl = "https://api.openai.com/v1/audio/transcriptions".toHttpUrl(),
     private val keywords: () -> List<String> = { emptyList() },
 ) : Transcriber {
-    override suspend fun transcribe(audio: File, key: String): String {
+    override suspend fun transcribe(audio: File, key: String): String = transcribe(audio, key, null)
+
+    override suspend fun transcribe(audio: File, key: String, contextPrompt: String?): String {
         Diagnostics.record(DiagnosticArea.NETWORK, DiagnosticAction.START)
         try {
-            return requestTranscript(audio, key).also { Diagnostics.record(DiagnosticArea.NETWORK, DiagnosticAction.STOP) }
+            return requestTranscript(audio, key, contextPrompt).also { Diagnostics.record(DiagnosticArea.NETWORK, DiagnosticAction.STOP) }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             Diagnostics.record(DiagnosticArea.NETWORK, DiagnosticAction.CANCEL, DiagnosticCode.CANCELLED)
             throw cancel
@@ -47,7 +52,7 @@ class OpenAiTranscriber(
             throw error
         }
     }
-    private suspend fun requestTranscript(audio: File, key: String): String {
+    private suspend fun requestTranscript(audio: File, key: String, contextPrompt: String?): String {
         require(audio.length() in 1..AudioPolicy.UPLOAD_BYTES)
         require(key.isNotBlank() && key.none { it.isWhitespace() || it.code < 32 })
         val words = keywords().toList()
@@ -57,7 +62,10 @@ class OpenAiTranscriber(
             .addFormDataPart("model", "gpt-transcribe")
             .addFormDataPart("response_format", "json")
             .addFormDataPart("file", "dictation.m4a", audio.asRequestBody("audio/mp4".toMediaType()))
-            .apply { words.forEach { addFormDataPart("keywords[]", it) } }
+            .apply {
+                words.forEach { addFormDataPart("keywords[]", it) }
+                if (!contextPrompt.isNullOrBlank()) addFormDataPart("prompt", contextPrompt)
+            }
             .build()
         val call = client.newCall(Request.Builder().url(endpoint)
             .header("Authorization", "Bearer $key").post(body.singleAttempt()).build())

@@ -19,7 +19,11 @@ internal object DictationSessions {
         val app = context.applicationContext
         val provider = OpenAiTranscriber(keywords = { AndroidVocabularyStorage.repository(app).snapshot() })
         val mode = OpenAiMode.get(app)
-        return Transcriber { audio, key -> mode.request { withContext(Dispatchers.IO) { provider.transcribe(audio, key) } } }
+        return object : Transcriber {
+            override suspend fun transcribe(audio: File, key: String): String = transcribe(audio, key, null)
+            override suspend fun transcribe(audio: File, key: String, contextPrompt: String?): String =
+                mode.request { withContext(Dispatchers.IO) { provider.transcribe(audio, key, contextPrompt) } }
+        }
             .also { sharedFileTranscription = it }
     }
     private fun textProcessing(context: Context): TextProcessor {
@@ -38,7 +42,8 @@ internal object DictationSessions {
     }
 
     fun create(context: Context, scope: CoroutineScope, keyStore: ApiKeyStore? = null,
-               fileTranscriber: Transcriber? = null, mainDraft:Boolean=false): DictationSession {
+               fileTranscriber: Transcriber? = null, mainDraft:Boolean=false,
+               editorContext: suspend () -> String? = { null }): DictationSession {
         val app = context.applicationContext
         prepare(app)
         val offline = ParakeetModel.get(app)
@@ -53,6 +58,7 @@ internal object DictationSessions {
             textProcessor = textProcessing(app),
             hasNetwork = { hasNetwork(app) },
             localOnly = { OpenAiMode.get(app).localOnly.value },
+            editorContext = editorContext,
             textEditingDecision = OpenAiTextEditingDecision().let { provider ->
                 TextEditingDecision { text, key, settings ->
                     OpenAiMode.get(app).request { provider.canLeaveUnchanged(text, key, settings) }

@@ -42,6 +42,46 @@ class ImmediateRecordTest {
             assertEquals(Phase.RESULT,session.state.value.phase);assertFalse(capture.audio.exists())
         } finally {session.close();capture.audio.delete()}
     }
+    @Test fun cursorContextIsOnlyReadForTheExplicitCloudStopNotRetry() = runTest {
+        val capture = Capture()
+        var reads = 0
+        val prompts = mutableListOf<String?>()
+        val remote = object : Transcriber {
+            override suspend fun transcribe(audio: File, key: String) = transcribe(audio, key, null)
+            override suspend fun transcribe(audio: File, key: String, contextPrompt: String?): String {
+                prompts.add(contextPrompt)
+                if (prompts.size == 1) throw IOException("temporary upload error")
+                return "Words"
+            }
+        }
+        val session = DictationSession(backgroundScope, capture, remote,
+            editorContext = { reads++; "synthetic context" })
+        try {
+            session.setKey("synthetic-key"); session.start(true); runCurrent()
+            assertEquals(0, reads)
+            session.stop(); runCurrent()
+            assertEquals(1, reads)
+            assertTrue(session.state.value.canRetry)
+            session.retry(); runCurrent()
+            assertEquals(1, reads)
+            assertEquals(listOf("synthetic context", null), prompts)
+        } finally { session.close(); capture.audio.delete() }
+    }
+
+    @Test fun offlineStopNeverReadsEditorContext() = runTest {
+        val capture = Capture()
+        var reads = 0
+        val session = DictationSession(backgroundScope, capture, Transcriber { _, _ -> error("no cloud") },
+            localTranscriber = { "Local words" }, localReady = { true }, localOnly = { true },
+            editorContext = { reads++; "synthetic private context" })
+        try {
+            session.start(true); session.stop(); runCurrent()
+            assertEquals(0, reads)
+            assertEquals("Local words", session.state.value.text)
+            assertTrue(session.state.value.onDevice)
+        } finally { session.close(); capture.audio.delete() }
+    }
+
     @Test fun missingKeyDoesNotPreventLocalCaptureAndAddingKeyDoesNotUploadUntilExplicitRetry()=runTest {
         val capture=Capture();var calls=0
         val session=DictationSession(backgroundScope,capture,Transcriber {file,_->calls++;assertEquals("FIRST_SAMPLE|LAST_SAMPLE",file.readText());"Words"})

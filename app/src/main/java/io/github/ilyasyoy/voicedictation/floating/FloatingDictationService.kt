@@ -12,6 +12,7 @@ import android.content.*
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Rect
+import android.net.ConnectivityManager
 import android.os.*
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -49,6 +50,12 @@ class FloatingDictationService : AccessibilityService() {
     private var imeTop = 0
     private val openingKeyboard = FloatingKeyboardOpening()
     private var editorEligible = false
+    private val contextPreferences by lazy { CursorContextPreferences.get(this) }
+    private var contextProbe: Job? = null
+    private var contextEditor: EditorToken? = null
+    private var contextAvailable = false
+    private var contextDirty = true
+    private var contextNoticeFor: EditorToken? = null
     private var nextRefreshAt = Long.MAX_VALUE
     private var disposed = false
     private var receiverRegistered = false
@@ -71,9 +78,15 @@ class FloatingDictationService : AccessibilityService() {
     }
     private fun createWindow(): FloatingWindow {
         return FloatingWindow(this, ::bubbleClick, ::cancelFromUser, ::copy, { closeSession(hideWindow = false); render() }, ::openSetup,
-            discard = { closeSession(hideWindow = false, discardFeedback = true); render() }, recover = ::openRecovery)
+            discard = { closeSession(hideWindow = false, discardFeedback = true); render() }, recover = ::openRecovery,
+            chooseContext = ::chooseContext)
     }
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) { scheduleRefresh() } // Never reads event.text/source.
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // React to a text update, but never consume event.text/source or resample on animation ticks.
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
+            event.packageName?.toString() == contextEditor?.packageName) contextDirty = true
+        scheduleRefresh()
+    }
     private fun scheduleRefresh(delay: Long = 150) {
         if (disposed) return
         val due = SystemClock.uptimeMillis() + delay
@@ -137,9 +150,72 @@ class FloatingDictationService : AccessibilityService() {
             DebugFloatingConfiguration.trace(this, "cancel: sameEditor=${origin.sameEditor(current)}, caretSame=${origin.selectionStart == current.selectionStart && origin.selectionEnd == current.selectionEnd}")
             cancelKeepingText(getString(R.string.floating_focus_changed))
         }
+        updateContextIndicator(current)
         render()
         scheduleRefresh(400)
     }
+    private fun contextAllowed(): Boolean =
+        Build.VERSION.SDK_INT >= 33 && contextPreferences.state.value.enabled &&
+            !OpenAiMode.get(this).localOnly.value &&
+            getSystemService(ConnectivityManager::class.java)?.activeNetwork != null &&
+            DebugFloatingConfiguration.notice(this) == null
+
+    private fun contextTargetIsCurrent(origin: EditorToken): Boolean = contextAllowed() &&
+        FloatingPreferences.enabled(this) && awake() && keyboardWindow() != null &&
+        CursorContext.sameTarget(origin, editor())
+
+    @RequiresApi(33)
+    private fun contextConnection(origin: EditorToken): AndroidEditorConnection? =
+        editorInput?.takeIf { it.editorPackage == origin.packageName && it.serial == origin.session }
+            ?.currentInputConnection?.let(::AndroidEditorConnection)
+
+    private suspend fun readCursorContext(origin: EditorToken): String? {
+        if (Build.VERSION.SDK_INT < 33 || !contextTargetIsCurrent(origin)) return null
+        val input = contextConnection(origin) ?: return null
+        val surrounding = try {
+            withTimeoutOrNull(250) { input.surrounding(CursorContext.BEFORE, CursorContext.AFTER) }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { null } // Optional protocol; unavailability never blocks dictation.
+        if (!contextTargetIsCurrent(origin)) return null
+        return CursorContext.prompt(origin, surrounding)
+    }
+
+    private fun clearContextIndicator() {
+        contextProbe?.cancel(); contextProbe = null
+        contextEditor = null; contextAvailable = false; contextNoticeFor = null; contextDirty = true
+    }
+
+    private fun updateContextIndicator(current: EditorToken) {
+        if (!contextAllowed() || !CursorContext.eligible(current) || model?.state?.value?.busy == true || inserting) {
+            clearContextIndicator()
+            return
+        }
+        if (!CursorContext.sameTarget(current, contextEditor)) {
+            clearContextIndicator()
+            contextEditor = current
+        }
+        if (!contextDirty || contextProbe?.isActive == true) return
+        contextDirty = false
+        contextProbe = scope.launch {
+            val available = readCursorContext(current) != null
+            if (CursorContext.sameTarget(current, contextEditor) && contextAvailable != available) {
+                contextAvailable = available
+                if (!available) contextNoticeFor = null
+                render()
+            }
+        }
+    }
+
+    private fun chooseContext(useContext: Boolean) {
+        val target = contextNoticeFor ?: return
+        contextNoticeFor = null
+        if (!contextTargetIsCurrent(target)) { render(); return }
+        // The preference defaults to on. Confirm the disclosure once before sending this extra data.
+        if (contextPreferences.choose(useContext)) startNew()
+        else offerRecovery("", getString(R.string.storage_error), error = true)
+        render()
+    }
+
     private fun render() {
         if (!editorEligible || !FloatingPreferences.enabled(this) || !awake()) { window?.hide(); return }
         val state = model?.state?.value
@@ -152,7 +228,8 @@ class FloatingDictationService : AccessibilityService() {
             else -> getString(R.string.floating_start)
         }
         try { window?.render(imeTop, false, state?.text ?: feedback.text, status, active, feedback.text.isNotBlank() || RecordingRecovery.processOwned.state.value.savedCount>0, feedback.needsSetup, DebugFloatingConfiguration.notice(this), active && state?.phase != Phase.RECORDING, feedback.error || state?.problem != null, state?.keyBusy == true, levels = state?.voiceLevels ?: io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource.Silent, keepScreenOn = capture?.keepsScreenOn == true, editingText = state?.phase == Phase.PROCESSING, onDevice = state?.onDevice == true,
-            checkingEdit = state?.checkingEdit == true, keptUnchanged = showUnchanged) }
+            checkingEdit = state?.checkingEdit == true, keptUnchanged = showUnchanged,
+            contextAvailable = contextAvailable && contextAllowed(), contextNotice = contextNoticeFor != null && contextAllowed()) }
         catch (error: Exception) { Diagnostics.failure(DiagnosticArea.OVERLAY, DiagnosticAction.RENDER, error); closeSession(); window?.hide() }
     }
     private fun microphoneGranted() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -166,6 +243,13 @@ class FloatingDictationService : AccessibilityService() {
         val capacity = runCatching { AndroidRecordingStorage.repository(this).capacity() }.getOrNull()
         if (capacity == null || !capacity.readable) {
             offerRecovery(feedback.text, getString(R.string.error), error = true); return
+        }
+        val contextTarget = contextEditor
+        if (contextAvailable && contextTarget != null && !contextPreferences.state.value.disclosed &&
+            contextTargetIsCurrent(contextTarget)) {
+            contextNoticeFor = if (contextNoticeFor == null) contextTarget else null
+            render()
+            return
         }
         startNew()
     }
@@ -213,8 +297,12 @@ class FloatingDictationService : AccessibilityService() {
             foreground = true
         } catch (error: Exception) { Diagnostics.failure(DiagnosticArea.OVERLAY, DiagnosticAction.FOREGROUND, error); offerRecovery("",getString(R.string.floating_start_blocked),true); return }
         finishRequested = false; insertionAttempted = false; commitAttempted = false; feedback.resetSignal()
-        val session = DebugFloatingConfiguration.session(this, scope) ?: DictationSessions.create(this, scope)
-        val origin = original ?: run { session.close(); endForeground(); return }
+        val origin = original ?: run { endForeground(); return }
+        val session = DebugFloatingConfiguration.session(this, scope) ?: DictationSessions.create(this, scope, editorContext = {
+            if (finishRequested && contextPreferences.state.value.disclosed) {
+                readCursorContext(origin)?.takeIf { contextPreferences.state.value.disclosed && contextTargetIsCurrent(origin) }
+            } else null
+        })
         capture = FloatingCapture(scope, session, origin, ::environment,
             onInvalid = ::invalidStart,
             onState = capacityState@{ state ->
@@ -337,6 +425,7 @@ class FloatingDictationService : AccessibilityService() {
         capture?.close(); capture = null; endForeground()
         if (discardFeedback) feedback.discard() else feedback.dismiss()
         inserting = false
+        clearContextIndicator()
         if (hideWindow) {
             editorEligible = false
             openingKeyboard.reset()

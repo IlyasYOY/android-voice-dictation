@@ -10,7 +10,7 @@ Android **8.0+ (API 26)** for recording, history and in-app transcription. Autom
 - Audio, recognised text and optional processed text stay in a shared history. Play and seek through saved audio, copy either text version, or explicitly retry/reprocess. Retrying history never inserts into an old field.
 - Optional text post-processing uses a model dropdown and editable prompt in settings. It is a separate request and can incur additional API charges. The original text is saved first; a second-stage failure keeps it recoverable.
 - The floating control uses the same tap/hold interaction. It inserts at most once into the original eligible editor, otherwise text remains available for Copy. It does not press Send or replace an entire field.
-- Vocabulary terms accompany explicit transcription requests. Manually exported diagnostic ZIPs contain fixed event codes, not dictated text or credentials.
+- Vocabulary terms accompany explicit transcription requests. The Android 13+ floating control can use a short excerpt around the original cursor as an optional cloud recognition hint. Brackets mean context is available, not that it has been sent. Manually exported diagnostic ZIPs contain fixed event codes, not dictated text or credentials.
 
 There is no live audio streaming mode, automatic network retry, developer-operated transcription server or bundled API key. For offline recognition, download Parakeet Ultra once in Settings (about 671 MB, 64-bit Android). The app uses it when there is no network, OpenAI transcription is unavailable, or there is no configured key. The history phone icon marks on-device results. Choose **Transcribe with OpenAI** on a local result to explicitly send that same audio; failure keeps the local result.
 

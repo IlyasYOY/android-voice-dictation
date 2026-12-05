@@ -20,6 +20,7 @@ import kotlin.math.abs
 internal class FloatingWindow(
     private val context: Context, private val iconClick: () -> Unit,
     private val cancel: () -> Unit, copy: () -> Unit, close: () -> Unit, private val setup: () -> Unit, private val discard: () -> Unit = {}, private val recover: () -> Unit = {},
+    private val chooseContext: (Boolean) -> Unit = {},
 ) {
     private val wm = context.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
@@ -60,6 +61,8 @@ internal class FloatingWindow(
     private val cancelButton = button(R.string.floating_cancel, R.id.floating_cancel) { controlsOpen = false; cancel() }
     private val discardButton = button(R.string.current_discard, R.id.floating_discard, discard)
     private val setupButton = button(R.string.floating_open_setup, R.id.floating_open_setup, setup)
+    private val allowContext = button(R.string.cursor_context_allow, View.NO_ID) { chooseContext(true) }
+    private val skipContext = button(R.string.cursor_context_skip, View.NO_ID) { chooseContext(false) }
     @SuppressLint("RtlHardcoded") // rawX and persisted anchors use physical display-left pixels, also in RTL.
     private val params = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -78,6 +81,7 @@ internal class FloatingWindow(
     private var recoverAction = -1
     private var controlsOpen = false
     private var panel = false
+    private var contextNoticeOpen = false
     private var lastNotice: String? = null
     private val hold = Runnable { held = true; icon.performLongClick() }
     private fun showControls() {
@@ -91,7 +95,8 @@ internal class FloatingWindow(
         root.elevation = if (panel || controlsOpen) dp(3).toFloat() else 0f
         params.width = when { panel -> minOf(dp(280),context.resources.displayMetrics.widthPixels-dp(16)); menu -> dp(176); else -> dp(64) }
         root.setPadding(if(panel || menu)dp(12) else 0, if(panel || menu)dp(8) else 0, if(panel || menu)dp(12) else 0, if(panel || menu)dp(12) else 0)
-        heading.text = if(menu) context.getString(R.string.current_controls) else lastNotice ?: context.getString(R.string.app_name)
+        heading.text = if(menu) context.getString(R.string.current_controls) else if (contextNoticeOpen)
+            context.getString(R.string.cursor_context_title) else lastNotice ?: context.getString(R.string.app_name)
         heading.visibility = if(panel || menu)View.VISIBLE else View.GONE
         cancelButton.visibility = if(menu)View.VISIBLE else View.GONE
     }
@@ -102,6 +107,7 @@ internal class FloatingWindow(
         controls.addView(copyButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         controls.addView(closeButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         content.addView(controls); content.addView(cancelButton); content.addView(setupButton); content.addView(discardButton)
+        content.addView(allowContext); content.addView(skipContext)
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var dragged = false
         val slop = ViewConfiguration.get(context).scaledTouchSlop
         icon.setOnTouchListener { view, event ->
@@ -155,38 +161,50 @@ internal class FloatingWindow(
             insets
         }
     }
-    fun render(imeTop: Int, expanded: Boolean, text: String, message: String, recording: Boolean, canCopy: Boolean, needsSetup: Boolean, notice: String?, processing: Boolean = false, error: Boolean = false, connecting: Boolean = false, historyFull: Boolean = false, levels: io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource = io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource.Silent, keepScreenOn: Boolean = false, editingText: Boolean = false, onDevice: Boolean = false, checkingEdit: Boolean = false, keptUnchanged: Boolean = false) {
+    fun render(imeTop: Int, expanded: Boolean, text: String, message: String, recording: Boolean, canCopy: Boolean, needsSetup: Boolean, notice: String?, processing: Boolean = false, error: Boolean = false, connecting: Boolean = false, historyFull: Boolean = false, levels: io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource = io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource.Silent, keepScreenOn: Boolean = false, editingText: Boolean = false, onDevice: Boolean = false, checkingEdit: Boolean = false, keptUnchanged: Boolean = false, contextAvailable: Boolean = false, contextNotice: Boolean = false) {
         this.imeTop = imeTop; active = recording; hasRecovery = canCopy || historyFull; requiresSetup = needsSetup
         // The service survives configuration changes; every reused view must follow the current palette.
-        for (view in listOf(heading, status, preview, copyButton, closeButton, setupButton, cancelButton, discardButton)) view.setTextColor(ink)
+        for (view in listOf(heading, status, preview, copyButton, closeButton, setupButton, cancelButton, discardButton, allowContext, skipContext)) view.setTextColor(ink)
         val buttonColor = android.content.res.ColorStateList.valueOf(if (dark) SoftCurrentPalette.Night else 0xFFE7DDF2.toInt())
-        for (button in listOf(copyButton, closeButton, setupButton, cancelButton, discardButton)) button.backgroundTintList = buttonColor
-        val opening = expanded && !active && !panel
-        panel = expanded && !active
+        for (button in listOf(copyButton, closeButton, setupButton, cancelButton, discardButton, allowContext, skipContext)) button.backgroundTintList = buttonColor
+        contextNoticeOpen = contextNotice && !active
+        val opening = (expanded || contextNoticeOpen) && !active && !panel
+        panel = (expanded || contextNoticeOpen) && !active
         if (opening || !panel) root.scrollTo(0,0)
         lastNotice = notice
         if (!active) controlsOpen = false
         layoutControls()
         val recoverable = !active && (canCopy || needsSetup || error || message != context.getString(R.string.floating_start))
         mark.visual = when { processing && connecting -> CurrentVisual.CONNECTING; processing && checkingEdit -> CurrentVisual.CHECKING; processing && editingText -> CurrentVisual.EDITING; processing && onDevice -> CurrentVisual.ON_DEVICE; processing -> CurrentVisual.PROCESSING; active -> CurrentVisual.RECORDING; needsSetup || error -> CurrentVisual.ERROR; keptUnchanged -> CurrentVisual.KEPT_UNCHANGED; historyFull -> CurrentVisual.ATTENTION; recoverable -> CurrentVisual.ATTENTION; else -> CurrentVisual.IDLE }
+        val brackets = contextAvailable && mark.visual == CurrentVisual.IDLE
+        mark.hasCursorContext = brackets
+        mark.contextInk = if (dark) 0xFFD8B8FF.toInt() else 0xFF533274.toInt()
         mark.levels = levels
         icon.isLongClickable = active || canCopy || needsSetup || historyFull
         icon.id = if(active && !processing) R.id.floating_stop else R.id.floating_start
         icon.contentDescription = context.getString(if (historyFull && !active) R.string.history_full_bubble else if(!active)R.string.floating_start else if(processing)R.string.current_hold_hint else R.string.current_bubble_hint)
-        ViewCompat.setStateDescription(icon, if (processing && onDevice) context.getString(R.string.offline_source_description) else message)
+        ViewCompat.setStateDescription(icon, when {
+            processing && onDevice -> context.getString(R.string.offline_source_description)
+            brackets -> context.getString(R.string.cursor_context_available)
+            else -> message
+        })
         if (active && cancelAction == -1) cancelAction = ViewCompat.addAccessibilityAction(icon, context.getString(R.string.floating_cancel)) { _, _ -> cancel(); true }
         if (!active && cancelAction != -1) { ViewCompat.removeAccessibilityAction(icon,cancelAction); cancelAction = -1 }
         if (!active && (canCopy || needsSetup) && recoverAction == -1) recoverAction = ViewCompat.addAccessibilityAction(icon,context.getString(R.string.current_recover)) { _, _ ->
             if (hasRecovery) recover() else setup(); true
         }
         if ((active || (!canCopy && !needsSetup)) && recoverAction != -1) { ViewCompat.removeAccessibilityAction(icon,recoverAction); recoverAction = -1 }
-        status.text = message; status.visibility = if(panel)View.VISIBLE else View.GONE
-        preview.text = text; preview.visibility = if(panel && text.isNotEmpty())View.VISIBLE else View.GONE
-        controls.visibility = if(panel)View.VISIBLE else View.GONE
-        copyButton.visibility = if(panel && canCopy)View.VISIBLE else View.GONE
-        closeButton.visibility = if(panel)View.VISIBLE else View.GONE
-        setupButton.visibility = if(panel && needsSetup)View.VISIBLE else View.GONE
-        discardButton.visibility = if(panel)View.VISIBLE else View.GONE
+        status.text = if (contextNoticeOpen) context.getString(R.string.cursor_context_detail) else message
+        status.visibility = if (panel) View.VISIBLE else View.GONE
+        val recoveryPanel = panel && !contextNoticeOpen
+        preview.text = text; preview.visibility = if(recoveryPanel && text.isNotEmpty())View.VISIBLE else View.GONE
+        controls.visibility = if(recoveryPanel)View.VISIBLE else View.GONE
+        copyButton.visibility = if(recoveryPanel && canCopy)View.VISIBLE else View.GONE
+        closeButton.visibility = if(recoveryPanel)View.VISIBLE else View.GONE
+        setupButton.visibility = if(recoveryPanel && needsSetup)View.VISIBLE else View.GONE
+        discardButton.visibility = if(recoveryPanel)View.VISIBLE else View.GONE
+        allowContext.visibility = if(contextNoticeOpen)View.VISIBLE else View.GONE
+        skipContext.visibility = if(contextNoticeOpen)View.VISIBLE else View.GONE
         if (!clamp()) { hide(); return }
         if(!attached) { wm.addView(root,params); attached=true; ViewCompat.requestApplyInsets(root) } else update()
         setScreenOn(keepScreenOn)
