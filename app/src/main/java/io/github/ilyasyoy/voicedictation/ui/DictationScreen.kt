@@ -56,6 +56,8 @@ fun DictationScreen(
     localOnly: Boolean = false,
     onLocalOnlyChanged: ((Boolean) -> Boolean)? = null,
     localModelContent: (@Composable () -> Unit)? = null,
+    cursorContextEnabled: Boolean = true,
+    onCursorContextChanged: ((Boolean) -> Boolean)? = null,
 ) {
     val capacityFull = state.capacityBlocked
     val focus = LocalFocusManager.current
@@ -67,6 +69,7 @@ fun DictationScreen(
     var historyExpanded by rememberSaveable { mutableStateOf(false) }
     val processingState = rememberSaveableStateHolder()
     var modeSaveFailed by rememberSaveable { mutableStateOf(false) }
+    var contextSaveFailed by rememberSaveable { mutableStateOf(false) }
     // As on the overlay, hold reveals Cancel without stopping or uploading. A finished
     // session must never leave an old control panel open for the next recording.
     var controlsOpen by remember(state.audioBusy) { mutableStateOf(false) }
@@ -173,6 +176,23 @@ fun DictationScreen(
                                     if (state.key.isNotEmpty() || state.hasSavedKey || !state.keyStoreKnown || state.problem == Problem.STORAGE) TextButton({ focus.clearFocus(); keyboard?.hide(); onForget() }, Modifier.testTag("forget"), enabled = !state.busy) {
                                         Text(stringResource(R.string.forget))
                                     }
+                            }
+                            onCursorContextChanged?.let { change ->
+                                SettingsDivider()
+                                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.cursor_context_title), style = MaterialTheme.typography.bodyLarge)
+                                        Text(stringResource(R.string.cursor_context_detail), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (contextSaveFailed) Text(stringResource(R.string.storage_error),
+                                            color = MaterialTheme.colorScheme.error)
+                                    }
+                                    val label = stringResource(R.string.cursor_context_title)
+                                    Switch(cursorContextEnabled, { contextSaveFailed = !change(it) },
+                                        Modifier.testTag("cursor_context").semantics { contentDescription = label },
+                                        enabled = !state.audioBusy)
+                                }
                             }
                             onSaveTextProcessing?.let { save ->
                                 SettingsDivider()

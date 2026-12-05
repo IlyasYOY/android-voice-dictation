@@ -37,6 +37,7 @@ class DictationSession(
     private val hasNetwork: () -> Boolean = { true },
     private val localOnly: () -> Boolean = { false },
     private val textEditingDecision: TextEditingDecision = TextEditingDecision { _, _, _ -> false },
+    private val editorContext: suspend () -> String? = { null },
 ) : AutoCloseable {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private var closed = false
@@ -175,7 +176,7 @@ class DictationSession(
         }
     }
     private fun safetyStop() {
-        if (state.value.phase == Phase.RECORDING) { Diagnostics.record(DiagnosticArea.SESSION, DiagnosticAction.SAFETY_STOP); update { it.copy(safetyStopped = true) }; stop() }
+        if (state.value.phase == Phase.RECORDING) { Diagnostics.record(DiagnosticArea.SESSION, DiagnosticAction.SAFETY_STOP); update { it.copy(safetyStopped = true) }; stop(withEditorContext = false) }
     }
     private fun releaseWork() {
         ++generation
@@ -183,11 +184,13 @@ class DictationSession(
         request?.cancel(); request = null
         ticker?.cancel(); ticker = null
     }
-    fun stop() {
+    fun stop() = stop(withEditorContext = true)
+
+    private fun stop(withEditorContext: Boolean) {
         if (closed || state.value.phase != Phase.RECORDING) return
         ticker?.cancel(); ticker = null
         update { it.copy(phase = Phase.TRANSCRIBING) }
-        try { pendingAudio = recorder.stop(); recordings.stopped(checkNotNull(pendingAudio),state.value.seconds); upload() }
+        try { pendingAudio = recorder.stop(); recordings.stopped(checkNotNull(pendingAudio),state.value.seconds); upload(withEditorContext) }
         catch (_: RecordingStorageFailure) {error(Problem.LOCAL_STORAGE,retry=pendingAudio?.exists()==true)}
         catch (_: SecurityException) { runCatching { recorder.cancel() }; discardAudio(); error(Problem.PERMISSION) }
         catch (_: Exception) { runCatching { recorder.cancel() }; discardAudio(); error(Problem.RECORDING) }
@@ -211,7 +214,7 @@ class DictationSession(
         update { it.copy(phase=if(it.text.isBlank())Phase.IDLE else Phase.RESULT,problem=if(released)null else Problem.LOCAL_STORAGE,canRetry=false,checkingEdit=false,editingSkipped=false) }
         return audio?.takeIf {it.exists()}
     }
-    private fun upload() {
+    private fun upload(withEditorContext: Boolean = false) {
         val audio = pendingAudio ?: return
         val current = ++generation
         update { it.copy(phase = Phase.TRANSCRIBING, problem = null, canRetry = false, onDevice = false) }
@@ -240,7 +243,9 @@ class DictationSession(
                         cloudDeadlineMillis(audio),
                         cloud = {
                             if (!hasNetwork()) throw java.net.NoRouteToHostException()
-                            transcriber.transcribe(audio, key)
+                            val prompt = if (withEditorContext) editorContext() else null
+                            if (!hasNetwork()) throw java.net.NoRouteToHostException()
+                            transcriber.transcribe(audio, key, prompt)
                         },
                         local = {
                             update { it.copy(onDevice = true) }

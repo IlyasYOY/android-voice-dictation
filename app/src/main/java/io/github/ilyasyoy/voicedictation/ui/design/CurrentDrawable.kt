@@ -23,6 +23,10 @@ internal class CurrentDrawable : Drawable(), Animatable {
             invalidateSelf()
         } }
     var levels: VoiceLevelSource = VoiceLevelSource.Silent
+    var hasCursorContext = false
+        set(value) { if (field != value) { field = value; invalidateSelf() } }
+    var contextInk = 0xFF533274.toInt()
+        set(value) { if (field != value) { field = value; invalidateSelf() } }
     private var voice = VoiceLevels.Silence
     private var freshness = 0f
     private var voicePhase = 0.0
@@ -168,6 +172,24 @@ internal class CurrentDrawable : Drawable(), Animatable {
         }
         if (reveal > 0f) drawEditingLines(canvas, x, y, w, reveal)
         if (visual == CurrentVisual.ON_DEVICE) drawDeviceBadge(canvas, x + w * .29f, y + w * .29f, w)
+        if (hasCursorContext && visual == CurrentVisual.IDLE) drawContextBrackets(canvas, x, y, w)
+    }
+
+    private fun drawContextBrackets(canvas: Canvas, x: Float, y: Float, w: Float) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = max(1.4f, w * .038f)
+        paint.color = contextInk
+        paint.alpha = opacity
+        for (side in listOf(-1f, 1f)) {
+            val outer = x + side * w * .463f
+            val inner = x + side * w * .397f
+            path.reset()
+            path.moveTo(inner, y - w * .22f)
+            path.quadTo(outer, y - w * .22f, outer, y - w * .145f)
+            path.lineTo(outer, y + w * .145f)
+            path.quadTo(outer, y + w * .22f, inner, y + w * .22f)
+            canvas.drawPath(path, paint)
+        }
     }
 
     private fun drawDeviceBadge(canvas: Canvas, x: Float, y: Float, w: Float) {

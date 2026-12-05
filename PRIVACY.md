@@ -1,6 +1,6 @@
 # Privacy and data flow
 
-Applies to the Android app in main as reviewed on 2026-11-10 (0.19.2). This describes the shipped code, not a promise about a phone's OS, a document provider, another app or OpenAI's account-specific policies. No separate project account or developer-operated transcription server is required. You supply your own OpenAI API key.
+Applies to the Android app. This describes the shipped code, not a promise about a phone's OS, a document provider, another app or OpenAI's account-specific policies. No separate project account or developer-operated transcription server is required. You supply your own OpenAI API key.
 
 ## What stays on your device
 
@@ -25,7 +25,7 @@ Release composition uses HTTPS `api.openai.com` directly, with the saved key in 
 
 | Action | Request/data |
 | --- | --- |
-| Stop a recording with a usable key, or explicitly retry saved audio | One multipart POST to `/v1/audio/transcriptions`: recorded M4A audio, model `gpt-transcribe`, output format and any saved vocabulary terms as `keywords[]`. Audio is not continuously streamed. |
+| Stop a recording with a usable key, or explicitly retry saved audio | One multipart POST to `/v1/audio/transcriptions`: recorded M4A audio, model `gpt-transcribe`, output format and any saved vocabulary terms as `keywords[]`. Audio is not continuously streamed. An explicit floating Stop may also send the bounded cursor excerpt as `prompt` (see below). |
 | **Only when needed** enabled for online automatic editing | An additional POST to `/v1/decisions` with the recognised transcript and a fixed disfluency check. No audio, history, vocabulary list, or user editing prompt is sent to Decisions. A confident skip avoids the text-editing request; uncertainty or a failed check falls back to normal editing. This check may incur API charges and is never used for manual history edits. |
 | Enabled text post-processing after recognition, or explicitly reprocess a history item | A separate POST to `/v1/responses`: the original transcript, selected model and editing prompt, with `store:false`. No audio, tools or conversation history is attached. This may incur additional API charges. |
 | Refresh model list | Explicit authenticated GET `/v1/models`; no dictation or prompt is attached. Opening settings alone does not make this request. |
@@ -40,6 +40,8 @@ The release app has no analytics/advertising/crash-upload SDK or automatic diagn
 ## Other apps, clipboard and the floating control
 
 Accessibility is optional, disclosed before enablement, and Android enforces its service permission. The service can inspect the focused editable node/window and input metadata needed for the control. Around final insertion it may read bounded surrounding text transiently to validate/confirm the write. It does not save a screen/field dump or log another app's package/field text. The Android permission is broad: enable it only if you trust this app and revoke it in Android Accessibility settings when not needed.
+
+With the Android 13+ floating control, **Settings → OpenAI → Text near the cursor** defaults on. An inline notice offers **Use context** and **Without context** before any editor excerpt is sent; users can also choose via the disclosed setting. Brackets indicate an eligible readable excerpt, not a network request. The app briefly reads up to 160 UTF-16 units before and 80 after the collapsed caret through the focused editor's own input connection. It takes a fresh sample only for the original eligible field and selection when an explicit Stop is routed to the cloud. It does not send the excerpt for the main screen, history replay/retry, safety stops, local recognition, Decisions, or the editing model. The snippet is not stored, logged or shown as a preview. Unsupported or sensitive editors, missing cursor offsets, selections and active composition omit context; editors that fail to mark sensitive data are not reliably identifiable. Turn this setting off for sensitive work.
 
 On Android 13+, the app may commit text once to the originally captured supported input connection, after revalidating focus, session, caret, composition, lock/keyboard and field policy. It never presses Send, replaces the whole field, retargets a saved history retry or automatically repeats an uncertain write. Unsupported versions/editors use explicit Copy. Password, numeric/payment and other excluded fields remain restricted; this policy cannot prove that every app labels sensitive fields correctly.
 
