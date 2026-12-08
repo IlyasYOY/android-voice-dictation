@@ -237,7 +237,6 @@
     <string name="stats_seconds">%1$s с</string>
     <string name="stats_samples">Замеров: %1$s</string>
     <string name="stats_most_used">Чаще всего</string>
-    <string name="stats_no_time">Пока нет замеров</string>
     <string name="stats_not_measured">—</string>
     <string name="stats_unavailable">История недоступна</string>
     <string name="stats_openai">OpenAI</string>

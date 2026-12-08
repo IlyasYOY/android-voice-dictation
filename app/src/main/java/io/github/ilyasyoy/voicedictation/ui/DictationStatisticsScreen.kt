@@ -66,8 +66,7 @@ internal fun DictationStatisticsScreen(stats: DictationStatistics?, onBack: () -
                             StatValue(stats.minWords?.let(::integer), R.string.stats_min_words, Modifier.weight(1f))
                             StatValue(stats.maxWords?.let(::integer), R.string.stats_max_words, Modifier.weight(1f))
                         }
-                        HorizontalDivider()
-                        if (stats.recognitionTime.isEmpty()) Text(stringResource(R.string.stats_no_time), color = colors.onSurfaceVariant)
+                        if (stats.recognitionTime.isNotEmpty()) HorizontalDivider()
                         RecognitionTimingSource.entries.forEach { source ->
                             stats.recognitionTime[source]?.let { data ->
                                 val label = when (source) {
@@ -84,9 +83,8 @@ internal fun DictationStatisticsScreen(stats: DictationStatistics?, onBack: () -
                             StatValue(integer(stats.edited), R.string.stats_edited_count, Modifier.weight(1f))
                             StatValue(integer(stats.editedWords), R.string.stats_edited_words, Modifier.weight(1f))
                         }
-                        HorizontalDivider()
+                        if (stats.editingTime != null || stats.topEditor != null) HorizontalDivider()
                         stats.editingTime?.let { Timing(null, it) }
-                            ?: Text(stringResource(R.string.stats_no_time), color = colors.onSurfaceVariant)
                         stats.topEditor?.let { Metric(stringResource(R.string.stats_most_used), displayEditor(it)) }
                     }
                 }
