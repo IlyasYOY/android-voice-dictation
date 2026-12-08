@@ -13,9 +13,10 @@ internal suspend fun processSavedText(repository: RecordingRepository, id: Strin
         val original = checkNotNull(repository.record(id)).transcript
         val key = loadKey()
         currentCoroutineContext().ensureActive()
+        val startedAt = System.nanoTime()
         val text = processor.process(original, key, settings)
         currentCoroutineContext().ensureActive()
-        if (!repository.completeProcessing(token, text)) return null
+        if (!repository.completeProcessing(token, text, elapsedMillis(startedAt))) return null
         return text
     } catch (error: Exception) {
         runCatching { repository.endProcessing(token, error is CancellationException) }

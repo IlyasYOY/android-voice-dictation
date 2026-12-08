@@ -58,6 +58,7 @@ fun DictationScreen(
     localModelContent: (@Composable () -> Unit)? = null,
     cursorContextEnabled: Boolean = true,
     onCursorContextChanged: ((Boolean) -> Boolean)? = null,
+    onStatistics: (() -> Unit)? = null,
 ) {
     val capacityFull = state.capacityBlocked
     val focus = LocalFocusManager.current
@@ -103,6 +104,9 @@ fun DictationScreen(
                     if (settingsOpen) IconButton({ settingsOpen = false }, Modifier.testTag("close_settings").semantics { contentDescription = backLabel }) { BackGlyph() }
                     if (settingsOpen) Text(stringResource(R.string.current_settings),
                         Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+                    if (!settingsOpen && onStatistics != null) StatisticsButton(!state.audioBusy) {
+                        focus.clearFocus(); keyboard?.hide(); onStatistics()
+                    }
                     if (!settingsOpen) Spacer(Modifier.weight(1f))
                     if (!settingsOpen) IconButton({ settingsOpen = true }, Modifier.testTag("open_settings").semantics { contentDescription = settingsLabel }, enabled = !state.audioBusy) {
                         val color = MaterialTheme.colorScheme.onSurface

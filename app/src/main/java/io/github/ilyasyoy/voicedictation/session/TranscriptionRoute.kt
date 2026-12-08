@@ -10,7 +10,9 @@ import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal data class RoutedTranscript(val text: String, val onDevice: Boolean)
+internal data class RoutedTranscript(val text: String, val onDevice: Boolean, val afterCloudAttempt: Boolean = false)
+
+internal fun elapsedMillis(start: Long): Long = (System.nanoTime() - start) / 1_000_000
 
 internal fun permitsLocalFallback(error: Exception): Boolean = when (error) {
     is CloudDisabled -> true
@@ -42,7 +44,7 @@ internal suspend fun routeTranscription(
             if (!permitsLocalFallback(error)) throw error
         }
     }
-    return RoutedTranscript(local(), true)
+    return RoutedTranscript(local(), true, afterCloudAttempt = cloudAvailable)
 }
 
 /** Up to roughly the clip duration plus a minute, no change when no offline model is ready. */

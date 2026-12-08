@@ -28,6 +28,7 @@ import androidx.window.layout.FoldingFeature
 import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ilyasyoy.voicedictation.ui.*
+import io.github.ilyasyoy.voicedictation.data.dictationStatistics
 import io.github.ilyasyoy.voicedictation.session.DictationSessions
 import io.github.ilyasyoy.voicedictation.session.RecordingRecovery
 import io.github.ilyasyoy.voicedictation.session.RecordingRetryFailure
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             VoiceDictationTheme {
+                var statsOpen by rememberSaveable { mutableStateOf(false) }
                 var historyOpen by rememberSaveable { mutableStateOf(false) }
                 var settingsOpen by rememberSaveable { mutableStateOf(false) }
                 var offlineSettingsRequest by rememberSaveable { mutableStateOf(0) }
@@ -111,7 +113,13 @@ class MainActivity : ComponentActivity() {
                 val showSetup = setupUi.step != null && !state.audioBusy && !historyOpen
                 BackHandler(showSetup) { deferSetup() }
                 LaunchedEffect(showSetup) { if (showSetup) historyController.background() }
-                AdaptiveHistoryLayout(foldingFeature, historyEnabled = !showSetup,
+                BackHandler(statsOpen) { statsOpen = false }
+                if (statsOpen) {
+                    val records = recovery.records
+                    val readable = recovery.capacity.readable && !recovery.storageProblem
+                    val statistics = remember(records, readable) { if (readable) dictationStatistics(records) else null }
+                    DictationStatisticsScreen(statistics) { statsOpen = false }
+                } else AdaptiveHistoryLayout(foldingFeature, historyEnabled = !showSetup,
                     drawerOpen = historyOpen, drawerEnabled = !state.audioBusy, drawerVisible = !settingsOpen,
                     drawerCount = recovery.savedCount, onDrawerReveal = ::retainRetryRecording,
                     onDrawerExpanded = { historyOpen = true }, onDrawerCollapsed = {
@@ -148,6 +156,7 @@ class MainActivity : ComponentActivity() {
                     onExportLogs = ::exportLogs, logExportState = logExportState,
                     textProcessingSettings = processingSettings, onSaveTextProcessing = processingController::save,
                     textModelList = textModels, onRefreshTextModels = processingController::refreshModels,
+                    onStatistics = { historyOpen = false; historyController.background(); statsOpen = true },
                     onOpenBilling = { OpenAiBilling.open { startActivity(it) } })
                 }, history = { wide, region, windowWidth, windowHeight ->
                 HistoryPresentation(wide, historyOpen,

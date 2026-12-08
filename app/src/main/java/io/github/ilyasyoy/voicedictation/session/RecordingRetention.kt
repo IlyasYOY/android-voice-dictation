@@ -15,6 +15,9 @@ interface RecordingRetention {
     fun receivedText(audio:File):String? = null
     fun receivedIsOnDevice(audio: File): Boolean = false
     fun completedOnDevice(audio: File, transcript: String) = completed(audio, transcript)
+    fun completedMeasured(audio: File, transcript: String, onDevice: Boolean, millis: Long?, fallback: Boolean) {
+        if (onDevice) completedOnDevice(audio, transcript) else completed(audio, transcript)
+    }
     fun beforeUpload(audio: File)
     fun completed(audio: File, transcript: String)
     fun failed(audio: File, problem: Problem)
@@ -27,6 +30,7 @@ interface RecordingRetention {
     fun draftSourceAvailable():Boolean = true
     fun beginProcessing(settings: io.github.ilyasyoy.voicedictation.data.TextProcessingSettings) = Unit
     fun completedProcessing(text: String) = Unit
+    fun completedProcessingMeasured(text: String, millis: Long) = completedProcessing(text)
     fun skippedProcessing() = Unit
     fun endProcessing(interrupted: Boolean = false) = Unit
 }
@@ -51,8 +55,10 @@ internal class StoredRecordingRetention(private val open: () -> RecordingReposit
     override fun beginProcessing(settings: io.github.ilyasyoy.voicedictation.data.TextProcessingSettings) = stored {
         processing = checkNotNull(repository.beginProcessing(checkNotNull(sourceId), settings))
     }
-    override fun completedProcessing(text: String) = stored {
-        check(repository.completeProcessing(checkNotNull(processing), text)); processing = null
+    override fun completedProcessing(text: String) = finishProcessing(text, null)
+    override fun completedProcessingMeasured(text: String, millis: Long) = finishProcessing(text, millis)
+    private fun finishProcessing(text: String, millis: Long?) = stored {
+        check(repository.completeProcessing(checkNotNull(processing), text, millis)); processing = null
     }
     override fun skippedProcessing() = stored {
         check(repository.skipProcessing(checkNotNull(processing))); processing = null
@@ -94,9 +100,12 @@ internal class StoredRecordingRetention(private val open: () -> RecordingReposit
     }
     override fun completed(audio: File, transcript: String) = finish(audio, transcript, false)
     override fun completedOnDevice(audio: File, transcript: String) = finish(audio, transcript, true)
-    private fun finish(audio: File, transcript: String, onDevice: Boolean) = stored {
+    override fun completedMeasured(audio: File, transcript: String, onDevice: Boolean, millis: Long?, fallback: Boolean) =
+        finish(audio, transcript, onDevice, millis, fallback)
+    private fun finish(audio: File, transcript: String, onDevice: Boolean, millis: Long? = null, fallback: Boolean = false) = stored {
         val token = checkNotNull(attempts[audio])
-        check(repository.complete(token, transcript, protectResult = true, onDevice = onDevice))
+        check(repository.complete(token, transcript, protectResult = true, onDevice = onDevice,
+            recognitionMillis = millis, recognitionFallback = fallback))
         sourceId=token.id
         attempts.remove(audio)
         Unit

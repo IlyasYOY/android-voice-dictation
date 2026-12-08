@@ -218,4 +218,27 @@
   <string name="cursor_context_available">Context available</string>
   <string name="cursor_context_allow">Use context</string>
   <string name="cursor_context_skip">Without context</string>
+    <string name="stats_title">Statistics</string>
+    <string name="stats_saved">Dictations saved</string>
+    <string name="stats_recognized">Recognized</string>
+    <string name="stats_no_result">No result</string>
+    <string name="stats_recognition">Recognition</string>
+    <string name="stats_editing">Editing</string>
+    <string name="stats_recognized_words">Words recognized</string>
+    <string name="stats_average_words">Average · words</string>
+    <string name="stats_min_words">Shortest · words</string>
+    <string name="stats_max_words">Longest · words</string>
+    <string name="stats_edited_count">Dictations edited</string>
+    <string name="stats_edited_words">Words sent for editing</string>
+    <string name="stats_mean_time">Average time</string>
+    <string name="stats_p90_time">9 in 10 no longer than</string>
+    <string name="stats_seconds">%1$s s</string>
+    <string name="stats_samples">Measurements: %1$s</string>
+    <string name="stats_most_used">Most used</string>
+    <string name="stats_no_time">Waiting for new measurements</string>
+    <string name="stats_not_measured">—</string>
+    <string name="stats_unavailable">History is unavailable</string>
+    <string name="stats_openai">OpenAI</string>
+    <string name="stats_parakeet">Parakeet</string>
+    <string name="stats_fallback">OpenAI → Parakeet</string>
 </resources>

@@ -116,9 +116,10 @@ internal class HistoryViewModel(application: Application) : AndroidViewModel(app
             mutableCancellableProcessing.value += id
             try {
                 val oldText = store.record(id)?.transcript
+                val startedAt = System.nanoTime()
                 val text = DictationSessions.transcribeRetained(getApplication(), store.audio(id))
                 currentCoroutineContext().ensureActive()
-                store.finishCloudReplay(claim, text)
+                store.finishCloudReplay(claim, text, io.github.ilyasyoy.voicedictation.session.elapsedMillis(startedAt))
                 // Keep edited drafts; only sync an unchanged cache of this row.
                 runCatching {
                     val draft = store.savedDraft(RecordingTextSlot.MAIN)

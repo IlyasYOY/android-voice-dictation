@@ -81,6 +81,7 @@ internal class RecordingRecovery {
         if(retrying)return null
         val store=repository
         val source=available().firstOrNull {id==null || store?.record(it)?.id==id} ?: return null
+        val startedAt = System.nanoTime()
         val previousFailure=mutable.value.failure
         var audio=source
         var token:RecordingUpload?=null
@@ -95,13 +96,16 @@ internal class RecordingRecovery {
                     token=checkNotNull(store.beginUpload(audio))
                 } catch(e:Exception) {throw RecordingStorageFailure(e)}
             }
-            val result = store?.record(audio)?.let { row ->
+            val cached = store?.record(audio)?.let { row ->
                 store.receivedText(row.id)?.let { RoutedTranscript(it, store.receivedIsOnDevice(row.id)) }
-            } ?: upload(audio)
+            }
+            val result = cached ?: upload(audio)
             val text = result.text
             currentCoroutineContext().ensureActive()
             require(text.isNotBlank())
-            if(store!=null)try {check(store.complete(checkNotNull(token),text, protectResult && !result.onDevice, onDevice = result.onDevice))} catch(e:Exception) {throw RecordingStorageFailure(e)} else audio.delete()
+            if(store!=null)try {check(store.complete(checkNotNull(token),text, protectResult && !result.onDevice, onDevice = result.onDevice,
+                recognitionMillis = if (cached == null) elapsedMillis(startedAt) else null,
+                recognitionFallback = result.afterCloudAttempt))} catch(e:Exception) {throw RecordingStorageFailure(e)} else audio.delete()
             storageProblem=store?.migrationPending==true
             Diagnostics.record(DiagnosticArea.RECOVERY, DiagnosticAction.PROCESS)
             return result
