@@ -235,7 +235,6 @@
     <string name="stats_seconds">%1$s s</string>
     <string name="stats_samples">Measurements: %1$s</string>
     <string name="stats_most_used">Most used</string>
-    <string name="stats_no_time">Waiting for new measurements</string>
     <string name="stats_not_measured">—</string>
     <string name="stats_unavailable">History is unavailable</string>
     <string name="stats_openai">OpenAI</string>
