@@ -69,7 +69,12 @@ class DictationSessionTest {
                 override fun cancel() = Unit
             }
             val retained = object : RecordingRetention by TemporaryRecordingRetention {
-                override fun completedOnDevice(audio: File, transcript: String) { saved = audio to transcript }
+                override fun completedMeasured(audio: File, transcript: String, onDevice: Boolean, millis: Long?, fallback: Boolean) {
+                    assertTrue(onDevice)
+                    assertNotNull(millis)
+                    assertEquals(network, fallback)
+                    saved = audio to transcript
+                }
             }
             val session = DictationSession(backgroundScope, capture, Transcriber { _, _ ->
                 requests++
@@ -96,3 +101,4 @@ class DictationSessionTest {
         }
     }
 }
+

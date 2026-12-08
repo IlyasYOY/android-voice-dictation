@@ -188,9 +188,10 @@ class DictationSession(
 
     private fun stop(withEditorContext: Boolean) {
         if (closed || state.value.phase != Phase.RECORDING) return
+        val startedAt = System.nanoTime()
         ticker?.cancel(); ticker = null
         update { it.copy(phase = Phase.TRANSCRIBING) }
-        try { pendingAudio = recorder.stop(); recordings.stopped(checkNotNull(pendingAudio),state.value.seconds); upload(withEditorContext) }
+        try { pendingAudio = recorder.stop(); recordings.stopped(checkNotNull(pendingAudio),state.value.seconds); upload(withEditorContext, startedAt) }
         catch (_: RecordingStorageFailure) {error(Problem.LOCAL_STORAGE,retry=pendingAudio?.exists()==true)}
         catch (_: SecurityException) { runCatching { recorder.cancel() }; discardAudio(); error(Problem.PERMISSION) }
         catch (_: Exception) { runCatching { recorder.cancel() }; discardAudio(); error(Problem.RECORDING) }
@@ -214,7 +215,7 @@ class DictationSession(
         update { it.copy(phase=if(it.text.isBlank())Phase.IDLE else Phase.RESULT,problem=if(released)null else Problem.LOCAL_STORAGE,canRetry=false,checkingEdit=false,editingSkipped=false) }
         return audio?.takeIf {it.exists()}
     }
-    private fun upload(withEditorContext: Boolean = false) {
+    private fun upload(withEditorContext: Boolean = false, startedAt: Long = System.nanoTime()) {
         val audio = pendingAudio ?: return
         val current = ++generation
         update { it.copy(phase = Phase.TRANSCRIBING, problem = null, canRetry = false, onDevice = false) }
@@ -256,7 +257,8 @@ class DictationSession(
                     if (text.isBlank()) throw InvalidTranscript()
                     // A local commit failure must still leave the received words available to Copy.
                     update { it.copy(text=text, originalText=text, processingFailed=false, processedText="") }
-                    if (result.onDevice) recordings.completedOnDevice(audio, text) else recordings.completed(audio, text)
+                    recordings.completedMeasured(audio, text, result.onDevice,
+                        if (received == null) elapsedMillis(startedAt) else null, result.afterCloudAttempt)
                     pendingAudio=null
                     recognized = true
                     persistDraft(text)
@@ -281,10 +283,11 @@ class DictationSession(
                             return@launch
                         }
                         update { it.copy(phase = Phase.PROCESSING, checkingEdit = false) }
+                        val editingStartedAt = System.nanoTime()
                         val processed = textProcessor.process(text, key, processingOptions)
                         if (current != generation || closed) return@launch
                         if (processed.isBlank()) throw InvalidTranscript()
-                        recordings.completedProcessing(processed)
+                        recordings.completedProcessingMeasured(processed, elapsedMillis(editingStartedAt))
                         update { it.copy(text = processed, processedText = processed) }
                         persistDraft(processed)
                     }

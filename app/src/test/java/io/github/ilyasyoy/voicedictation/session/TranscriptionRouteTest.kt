@@ -23,7 +23,7 @@ class TranscriptionRouteTest {
         for (error in listOf(SocketTimeoutException(), ApiFailure(503), ApiFailure(403, unavailable = true), ApiFailure(404, unavailable = true))) {
             var cloudRequests = 0
             val result = routeTranscription(true, true, 1000, cloud = { cloudRequests++; throw error }, local = { "text" })
-            assertEquals(RoutedTranscript("text", true), result)
+            assertEquals(RoutedTranscript("text", true, afterCloudAttempt = true), result)
             assertEquals(1, cloudRequests)
         }
     }
@@ -44,7 +44,7 @@ class TranscriptionRouteTest {
     @Test fun undownloadedModelNeverRunsLocalAndDeadlineEnablesFallback() = runTest {
         assertEquals(RoutedTranscript("cloud", false),
             routeTranscription(true, false, 1000, cloud = { "cloud" }, local = { error("Model absent") }))
-        assertEquals(RoutedTranscript("text", true),
+        assertEquals(RoutedTranscript("text", true, afterCloudAttempt = true),
             routeTranscription(true, true, 100, cloud = { awaitCancellation() }, local = { "text" }))
     }
 }

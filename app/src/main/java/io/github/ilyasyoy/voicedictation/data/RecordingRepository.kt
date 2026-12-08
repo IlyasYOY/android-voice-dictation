@@ -49,6 +49,10 @@ internal data class SavedRecording(
     val rollover: HistoryRollover? = null,
     val onDevice: Boolean = false,
     val editingSkipped: Boolean = false,
+    val recognitionMillis: Long? = null,
+    val recognitionFallback: Boolean = false,
+    val successfulEditorModel: String? = null,
+    val editingMillis: Long? = null,
 ) {
     override fun toString()="SavedRecording(id=$id, status=$status, transcriptLength=${transcript.length}, kind=$kind)"
 }
@@ -315,12 +319,14 @@ internal class RecordingRepository(
         return token
     }
 
-    @Synchronized fun complete(token: RecordingUpload, transcript: String, protectResult: Boolean = false, onDevice: Boolean = false): Boolean {
+    @Synchronized fun complete(token: RecordingUpload, transcript: String, protectResult: Boolean = false, onDevice: Boolean = false,
+        recognitionMillis: Long? = null, recognitionFallback: Boolean = false): Boolean {
         require(transcript.isNotBlank())
         val record = owned(token) ?: return false
         val protectedId = token.id.takeIf { protectResult || it in reserved }
         try {save(record.copy(status = SavedRecordingStatus.COMPLETE, transcript = transcript, failure = null, updatedAt = clock(),
-            rollover = record.rollover ?: rolloverFor(token.id), onDevice = onDevice))}
+            rollover = record.rollover ?: rolloverFor(token.id), onDevice = onDevice,
+            recognitionMillis = recognitionMillis, recognitionFallback = recognitionFallback))}
         catch(e:Exception) {received[token.id]=transcript; if (onDevice) receivedOnDevice += token.id else receivedOnDevice -= token.id; changed();throw e}
         received.remove(token.id); receivedOnDevice -= token.id
         uploading -= token; reserved -= token.id
@@ -339,14 +345,15 @@ internal class RecordingRepository(
         return token
     }
 
-    @Synchronized fun finishCloudReplay(token: RecordingUpload, text: String?) {
+    @Synchronized fun finishCloudReplay(token: RecordingUpload, text: String?, recognitionMillis: Long? = null) {
         if (token !in uploading) return
         try {
             val row = rows[token.id]
             if (text != null && text.isNotBlank() && row?.onDevice == true) {
                 save(row.copy(transcript = text, onDevice = false, updatedAt = clock(), attempt = token.attempt,
                     processedText = "", processingStatus = TextProcessingStatus.NONE, editingSkipped = false,
-                    processingModel = "", processingPrompt = ""))
+                    processingModel = "", processingPrompt = "", successfulEditorModel = null, editingMillis = null,
+                    recognitionMillis = recognitionMillis, recognitionFallback = false))
             }
         } finally {
             uploading -= token
@@ -385,7 +392,9 @@ internal class RecordingRepository(
             it.status == SavedRecordingStatus.COMPLETE && uploading.none { token -> token.id == id } && processing.none { token -> token.id == id } } ?: return null
         val token = TextProcessingAttempt(id, record.processingAttempt + 1)
         save(record.copy(processingStatus = TextProcessingStatus.PROCESSING, editingSkipped = false, processingModel = settings.model,
-            processingPrompt = settings.prompt, processingAttempt = token.attempt, updatedAt = clock()))
+            processingPrompt = settings.prompt, processingAttempt = token.attempt, updatedAt = clock(),
+            successfulEditorModel = record.successfulEditorModel ?: record.processingModel
+                .takeIf { it.isNotBlank() && record.processingStatus == TextProcessingStatus.COMPLETE }))
         processing += token
         changed()
         return token
@@ -393,17 +402,18 @@ internal class RecordingRepository(
     private fun processingOwned(token: TextProcessingAttempt) = rows[token.id]?.takeIf {
         token in processing && it.processingAttempt == token.attempt && it.processingStatus == TextProcessingStatus.PROCESSING
     }
-    @Synchronized fun completeProcessing(token: TextProcessingAttempt, text: String): Boolean {
+    @Synchronized fun completeProcessing(token: TextProcessingAttempt, text: String, editingMillis: Long? = null): Boolean {
         require(text.isNotBlank())
         val record = processingOwned(token) ?: return false
-        save(record.copy(processedText = text, processingStatus = TextProcessingStatus.COMPLETE, updatedAt = clock()))
+        save(record.copy(processedText = text, processingStatus = TextProcessingStatus.COMPLETE, updatedAt = clock(),
+            successfulEditorModel = record.processingModel, editingMillis = editingMillis))
         processing -= token; trimHistory(); changed()
         return true
     }
     @Synchronized fun skipProcessing(token: TextProcessingAttempt): Boolean {
         val record = processingOwned(token) ?: return false
         save(record.copy(processedText = "", processingStatus = TextProcessingStatus.NONE, editingSkipped = true,
-            processingModel = "", processingPrompt = "", updatedAt = clock()))
+            processingModel = "", processingPrompt = "", updatedAt = clock(), successfulEditorModel = null, editingMillis = null))
         processing -= token; trimHistory(); changed()
         return true
     }
@@ -480,6 +490,10 @@ internal class RecordingRepository(
             setProperty("transcript", record.transcript); setProperty("attempt", record.attempt.toString())
             if (record.onDevice) setProperty("onDevice", "true")
             if (record.editingSkipped) setProperty("editingSkipped", "true")
+            record.recognitionMillis?.let { setProperty("recognitionMillis", it.toString()) }
+            if (record.recognitionFallback) setProperty("recognitionFallback", "true")
+            record.successfulEditorModel?.let { setProperty("successfulEditorModel", it) }
+            record.editingMillis?.let { setProperty("editingMillis", it.toString()) }
             setProperty("kind",record.kind.storedValue);setProperty("partial",record.partial.toString())
             setProperty("processedText", record.processedText); setProperty("processingStatus", record.processingStatus.name)
             setProperty("processingModel", record.processingModel); setProperty("processingPrompt", record.processingPrompt)
@@ -509,7 +523,10 @@ internal class RecordingRepository(
             SavedRecordingKind.fromStored(p.getProperty("kind","RECORD")),p.getProperty("partial","false").toBooleanStrict(),
             p.getProperty("processedText", ""), TextProcessingStatus.valueOf(p.getProperty("processingStatus", "NONE")),
             p.getProperty("processingModel", ""), p.getProperty("processingPrompt", ""), p.getProperty("processingAttempt", "0").toLong(),
-            rollover, p.getProperty("onDevice") == "true", p.getProperty("editingSkipped") == "true")
+            rollover, p.getProperty("onDevice") == "true", p.getProperty("editingSkipped") == "true",
+            p.getProperty("recognitionMillis")?.toLongOrNull()?.takeIf { it >= 0 },
+            p.getProperty("recognitionFallback") == "true", p.getProperty("successfulEditorModel"),
+            p.getProperty("editingMillis")?.toLongOrNull()?.takeIf { it >= 0 })
     }
     companion object { private fun validId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false) }
 }

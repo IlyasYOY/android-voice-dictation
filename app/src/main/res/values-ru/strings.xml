@@ -220,4 +220,27 @@
   <string name="cursor_context_available">Контекст доступен</string>
   <string name="cursor_context_allow">С контекстом</string>
   <string name="cursor_context_skip">Без контекста</string>
+    <string name="stats_title">Статистика</string>
+    <string name="stats_saved">Диктовок сохранено</string>
+    <string name="stats_recognized">Распознано</string>
+    <string name="stats_no_result">Без результата</string>
+    <string name="stats_recognition">Распознавание</string>
+    <string name="stats_editing">Редактура</string>
+    <string name="stats_recognized_words">Слов распознано</string>
+    <string name="stats_average_words">Среднее · слов</string>
+    <string name="stats_min_words">Минимум · слов</string>
+    <string name="stats_max_words">Максимум · слов</string>
+    <string name="stats_edited_count">Диктовок обработано</string>
+    <string name="stats_edited_words">Слов обработано</string>
+    <string name="stats_mean_time">Среднее время</string>
+    <string name="stats_p90_time">9 из 10 не дольше</string>
+    <string name="stats_seconds">%1$s с</string>
+    <string name="stats_samples">Замеров: %1$s</string>
+    <string name="stats_most_used">Чаще всего</string>
+    <string name="stats_no_time">Пока нет замеров</string>
+    <string name="stats_not_measured">—</string>
+    <string name="stats_unavailable">История недоступна</string>
+    <string name="stats_openai">OpenAI</string>
+    <string name="stats_parakeet">Parakeet</string>
+    <string name="stats_fallback">OpenAI → Parakeet</string>
 </resources>
