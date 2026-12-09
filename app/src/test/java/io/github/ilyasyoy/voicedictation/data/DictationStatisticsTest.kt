@@ -41,9 +41,28 @@ class DictationStatisticsTest {
         val stats = dictationStatistics(measured)
         assertEquals(100, stats.saved)
         assertEquals(100, stats.words)
+        assertEquals(DictationPace(2, 2), stats.pace)
         assertEquals(StageTime(10, 105.5, 109L), stats.recognitionTime[RecognitionTimingSource.OPEN_AI])
         assertEquals(StageTime(1, 20.0, null), stats.recognitionTime[RecognitionTimingSource.PARAKEET])
         assertEquals(StageTime(1, 150.0, null), stats.recognitionTime[RecognitionTimingSource.FALLBACK])
+    }
+
+    @Test fun paceUsesSameAudioForOriginalAndFinalAndWeightsByDuration() {
+        val edited = row(1, "one two three four five six").copy(durationSeconds = 10,
+            processedText = "four five six", successfulEditorModel = "gpt-6-luna",
+            processingStatus = TextProcessingStatus.FAILED)
+        val unchanged = row(2, "one two three four five six").copy(durationSeconds = 50, editingSkipped = true)
+        val noDuration = row(3, "not part of either rate").copy(durationSeconds = 0)
+        val legacyText = row(4, "text only").copy(kind = SavedRecordingKind.LEGACY_TEXT)
+        val failed = row(5, "old failed text", SavedRecordingStatus.FAILED)
+        val stats = dictationStatistics(listOf(edited, unchanged, noDuration, legacyText, failed))
+        assertEquals(DictationPace(12, 9), stats.pace)
+    }
+
+    @Test fun paceIsHiddenWithoutAudioDurationAndWorksWithoutEditing() {
+        val row = row(1, "два слова").copy(durationSeconds = 8, editingSkipped = true)
+        assertNull(dictationStatistics(listOf(row.copy(durationSeconds = 0))).pace)
+        assertEquals(DictationPace(15, 15), dictationStatistics(listOf(row)).pace)
     }
 
     @Test fun failedEditRetryDoesNotRelabelTheLastSuccessfulEdit() {
