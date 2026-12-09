@@ -218,6 +218,10 @@
   <string name="cursor_context_available">Context available</string>
   <string name="cursor_context_allow">Use context</string>
   <string name="cursor_context_skip">Without context</string>
+    <string name="stats_pace">Dictation speed</string>
+    <string name="stats_pace_original">Before editing</string>
+    <string name="stats_pace_final">Final text</string>
+    <string name="stats_words_per_minute">%1$s words/min</string>
     <string name="stats_title">Statistics</string>
     <string name="stats_saved">Dictations saved</string>
     <string name="stats_recognized">Recognized</string>

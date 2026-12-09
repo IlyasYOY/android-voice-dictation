@@ -59,6 +59,16 @@ internal fun DictationStatisticsScreen(stats: DictationStatistics?, onBack: () -
                         SummaryCell(R.string.stats_recognized, stats.recognized, Modifier.weight(1f))
                         SummaryCell(R.string.stats_no_result, stats.noResult, Modifier.weight(1f))
                     }
+                    stats.pace?.let { pace ->
+                        StatsCard(R.string.stats_pace, primary = true) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                StatValue(stringResource(R.string.stats_words_per_minute, integer(pace.originalWordsPerMinute)),
+                                    R.string.stats_pace_original, Modifier.weight(1f).testTag("statistics_pace_original"))
+                                StatValue(stringResource(R.string.stats_words_per_minute, integer(pace.finalWordsPerMinute)),
+                                    R.string.stats_pace_final, Modifier.weight(1f).testTag("statistics_pace_final"))
+                            }
+                        }
+                    }
                     StatsCard(R.string.stats_recognition, primary = true) {
                         StatValue(integer(stats.words), R.string.stats_recognized_words, large = true)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

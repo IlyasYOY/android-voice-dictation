@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
+import io.github.ilyasyoy.voicedictation.data.DictationPace
 import io.github.ilyasyoy.voicedictation.data.DictationStatistics
 import io.github.ilyasyoy.voicedictation.data.RecognitionTimingSource
 import io.github.ilyasyoy.voicedictation.data.StageTime
@@ -32,6 +33,20 @@ class DictationStatisticsNavigationTest {
             }
         } finally {
             MainActivity.testSkipOnboarding = false
+        }
+    }
+
+    @Test fun paceIsShownOnlyWithAudioDuration() {
+        val stats = mutableStateOf(DictationStatistics(1, 1, 2, 2, 2, 2, emptyMap(), 1, 2, null, null))
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent { VoiceDictationTheme { DictationStatisticsScreen(stats.value) {} } }
+            }
+            compose.onNodeWithTag("statistics_pace_original").assertDoesNotExist()
+            compose.onNodeWithTag("statistics_pace_final").assertDoesNotExist()
+            compose.runOnIdle { stats.value = stats.value.copy(pace = DictationPace(120, 110)) }
+            compose.onNodeWithTag("statistics_pace_original").assertIsDisplayed()
+            compose.onNodeWithTag("statistics_pace_final").assertIsDisplayed()
         }
     }
 

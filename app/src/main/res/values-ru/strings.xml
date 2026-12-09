@@ -220,6 +220,10 @@
   <string name="cursor_context_available">Контекст доступен</string>
   <string name="cursor_context_allow">С контекстом</string>
   <string name="cursor_context_skip">Без контекста</string>
+    <string name="stats_pace">Скорость диктовки</string>
+    <string name="stats_pace_original">До редактуры</string>
+    <string name="stats_pace_final">Итоговый текст</string>
+    <string name="stats_words_per_minute">%1$s слов/мин</string>
     <string name="stats_title">Статистика</string>
     <string name="stats_saved">Диктовок сохранено</string>
     <string name="stats_recognized">Распознано</string>
