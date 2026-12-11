@@ -71,3 +71,7 @@ bash scripts/check.sh
 This builds the app/fixture, runs lint and JVM tests, and compiles Android test APKs. It does not execute instrumentation. With an available test device/emulator, run `./gradlew :app:connectedDebugAndroidTest` and report the actual device/API and results. Automated tests use synthetic transports/data; do not add a personal key or paid provider request to the test setup.
 
 Architecture and safety contracts are in [docs/architecture.md](docs/architecture.md) and [AGENTS.md](AGENTS.md). For vulnerabilities follow [SECURITY.md](SECURITY.md); ordinary issues/PRs must contain no secrets or private dictation. Project code is [MIT licensed](LICENSE); third-party components retain [their own terms and notices](THIRD_PARTY_NOTICES.md).
+
+## Android home-screen widgets
+
+Add **Statistics**, **History** or **Custom words** separately from your launcher's widgets picker. Statistics opens the full report. History shows the dates and durations of the three newest recordings without displaying their text. Custom words lets you add a term and confirm deletion of an existing one. Home-screen widgets display their information to anyone who can see your launcher.

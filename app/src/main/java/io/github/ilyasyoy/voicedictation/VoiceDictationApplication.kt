@@ -22,5 +22,7 @@ class VoiceDictationApplication : Application() {
         }
         io.github.ilyasyoy.voicedictation.session.LegacyModeMigration.migrate(this)
         DictationSessions.prepare(this)
+        io.github.ilyasyoy.voicedictation.widget.LauncherWidgets.start(this,
+            CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
     }
 }

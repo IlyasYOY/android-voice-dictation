@@ -32,7 +32,8 @@ internal class VocabularyViewModel(application: Application) : AndroidViewModel(
     fun save(original: String?, input: String, onSuccess: () -> Unit) = mutate(onSuccess) {
         if (original == null) add(input) else edit(original, input)
     }
-    fun delete(word: String) = mutate({}) { delete(word) }
+    fun delete(word: String) = delete(word) {}
+    fun delete(word: String, onSuccess: () -> Unit) = mutate(onSuccess) { delete(word) }
     fun reload() = mutate({}) { refresh(); snapshot() }
     private fun mutate(onSuccess: () -> Unit, action: VocabularyRepository.() -> Unit) {
         if (mutableBusy.value) return

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_recordings_count">Dictations</string>
+    <string name="widget_word_count">Words</string>
+    <string name="widget_pace">Words/min</string>
+    <string name="widget_words_title">Custom words</string>
+    <string name="widget_add_word">+ Word</string>
+    <string name="widget_delete_word">Delete %1$s</string>
+    <string name="widget_delete_confirm">Delete “%1$s” from your custom words?</string>
+    <string name="widget_words_empty">No custom words</string>
+    <string name="widget_loading">Loading…</string>
+    <string name="widget_recording_time">%1$s, %2$s</string>
+    <string name="widget_duration">%1$s:%2$s</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_recordings_count">Диктовки</string>
+    <string name="widget_word_count">Слова</string>
+    <string name="widget_pace">Слов/мин</string>
+    <string name="widget_words_title">Свои слова</string>
+    <string name="widget_add_word">+ Слово</string>
+    <string name="widget_delete_word">Удалить «%1$s»</string>
+    <string name="widget_delete_confirm">Удалить «%1$s» из своих слов?</string>
+    <string name="widget_words_empty">Нет своих слов</string>
+    <string name="widget_loading">Загрузка…</string>
+    <string name="widget_recording_time">%1$s, %2$s</string>
+    <string name="widget_duration">%1$s:%2$s</string>
+</resources>

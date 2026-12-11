@@ -38,6 +38,10 @@ Recording works without a key. If no usable key exists, or recognition fails, th
 
 The release app has no analytics/advertising/crash-upload SDK or automatic diagnostic upload in its declared runtime composition. Debug-only localhost transports and synthetic credentials are separate test fixtures and are not release entrypoints.
 
+## Android home-screen widgets
+
+Adding a widget deliberately displays selected local data to the Android launcher and anyone who can see that home screen. Statistics shows totals and pace; History shows recent recording dates and durations without transcripts or audio; Custom words shows the terms you saved. Remove a widget to stop displaying its data on that home screen. Widget actions themselves do not send data over the network; adding and deleting terms use the same local vocabulary as the app.
+
 ## Other apps, clipboard and the floating control
 
 Accessibility is optional, disclosed before enablement, and Android enforces its service permission. The service can inspect the focused editable node/window and input metadata needed for the control. Around final insertion it may read bounded surrounding text transiently to validate/confirm the write. It does not save a screen/field dump or log another app's package/field text. The Android permission is broad: enable it only if you trust this app and revoke it in Android Accessibility settings when not needed.
