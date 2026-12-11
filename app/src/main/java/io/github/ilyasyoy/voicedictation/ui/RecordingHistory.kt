@@ -49,12 +49,13 @@ private const val SAVED_TEXT_DELETE_ID = "unlinked-text"
 /** Standalone floating recovery still uses the same host and message content. */
 @Composable
 internal fun RecordingHistorySheet(onDismiss: () -> Unit, onRecordsChanged: () -> Unit = {},
-    draft: HistoryDraft? = null, draftProblem: Boolean = false, onDraftEdit: ((String) -> Unit)? = null, onDraftClear: (() -> Unit)? = null) {
+    draft: HistoryDraft? = null, draftProblem: Boolean = false, onDraftEdit: ((String) -> Unit)? = null, onDraftClear: (() -> Unit)? = null,
+    initialRecordId: String? = null) {
     val controller: HistoryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val recovery by RecordingRecovery.processOwned.state.collectAsStateWithLifecycle()
     HistoryPlaybackLifecycle(controller)
     HistoryPresentation(false, true, onDismiss, recovery, controller, rememberHistoryUiState(),
-        onRecordsChanged, draft, draftProblem, onDraftEdit, onDraftClear)
+        onRecordsChanged, draft, draftProblem, onDraftEdit, onDraftClear, initialRecordId = initialRecordId)
 }
 
 @Composable
@@ -77,7 +78,8 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
     onRecordsChanged: () -> Unit = {}, draft: HistoryDraft? = null, draftProblem: Boolean = false,
     onDraftEdit: ((String) -> Unit)? = null, onDraftClear: (() -> Unit)? = null,
     sheetRegion: HistoryRegion? = null, windowWidth: Float = 0f, windowHeight: Float = 0f,
-    onOpenForDialog: () -> Unit = {}, embedded: Boolean = false, onOfflineSettings: (() -> Unit)? = null) {
+    onOpenForDialog: () -> Unit = {}, embedded: Boolean = false, onOfflineSettings: (() -> Unit)? = null,
+    initialRecordId: String? = null) {
     val pendingDialog = recovery.records.any { it.id == ui.deleteId } || ui.deleteId == SAVED_TEXT_DELETE_ID || ui.limitOpen
     val visible = wide || LocalHistoryContentVisible.current || pendingDialog
     LaunchedEffect(wide, pendingDialog, open) { if (!wide && pendingDialog && !open) onOpenForDialog() }
@@ -118,6 +120,7 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
             onSeek = controller::seek,
             onCloudReplay = if (localOnly) null else ({ id -> controller.replayThroughOpenAi(id, onRecordsChanged) }),
             replayFailure = replayFailure, onOfflineSettings = onOfflineSettings, downloadNeeded = downloadNeeded,
+            initialRecordId = initialRecordId,
             waveform = { id, position, trackModifier -> LoadedAudioTrack(id, repository?.audio(id), position, trackModifier) })
         } })
         } else Box(Modifier.fillMaxSize()) // Keep sheet geometry, without decoding hidden history waveforms.
@@ -156,8 +159,28 @@ internal fun RecordingHistory(state: RecordingRecoveryState, playback: PlaybackS
     }, onProcess: ((String) -> Unit)? = null, onCancelProcessing: (String) -> Unit = {}, processingFailure: String? = null,
     cancellableProcessing: Set<String> = emptySet(), onSeek: ((String, Float) -> Unit)? = null,
     onCloudReplay: ((String) -> Unit)? = null, replayFailure: String? = null,
-    onOfflineSettings: (() -> Unit)? = null, downloadNeeded: Boolean = false) {
+    onOfflineSettings: (() -> Unit)? = null, downloadNeeded: Boolean = false, initialRecordId: String? = null) {
     val currentDraft = draft?.takeIf { it.visible }
+    var widgetSelectionHandled by rememberSaveable(initialRecordId) { mutableStateOf(false) }
+    LaunchedEffect(initialRecordId, state.records, widgetSelectionHandled) {
+        if (initialRecordId == null || widgetSelectionHandled) return@LaunchedEffect
+        var itemIndex = (if (state.capacity.full) 1 else 0) +
+            (if (state.storageProblem || draftProblem) 1 else 0) +
+            (if (currentDraft != null && currentDraft.sourceId == null) 1 else 0)
+        val format = DateFormat.getDateInstance(DateFormat.MEDIUM)
+        var previousDay: String? = null
+        for (record in state.records) {
+            val day = format.format(Date(record.createdAt))
+            if (previousDay != day) itemIndex++
+            if (record.id == initialRecordId) {
+                ui.list.scrollToItem(itemIndex)
+                widgetSelectionHandled = true
+                break
+            }
+            previousDay = day
+            itemIndex++
+        }
+    }
     val deleteId = ui.deleteId
     val deleteRecord = state.records.firstOrNull { it.id == deleteId }
     if (deleteRecord != null) HistorySafeDialog(onDismiss = { ui.deleteId = null },

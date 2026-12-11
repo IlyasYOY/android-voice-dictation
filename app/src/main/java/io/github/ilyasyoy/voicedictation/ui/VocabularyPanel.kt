@@ -29,19 +29,19 @@ import io.github.ilyasyoy.voicedictation.R
 import io.github.ilyasyoy.voicedictation.data.*
 
 @Composable
-internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier) {
+internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, quickAdd: Boolean = false) {
     val model: VocabularyViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val state by model.state.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val issue by model.issue.collectAsStateWithLifecycle()
-    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue)
+    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd)
 }
 
 /** Same panel in the persistent pane and modal sheet. Rendering never starts capture or a request. */
 @Composable
 internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: VocabularyIssue?, ui: HistoryUiState,
     onSave: (String?, String, () -> Unit) -> Unit, onDelete: (String) -> Unit, onReload: () -> Unit,
-    modifier: Modifier = Modifier, onClearIssue: () -> Unit = {}) {
+    modifier: Modifier = Modifier, onClearIssue: () -> Unit = {}, quickAdd: Boolean = false) {
     val focus = LocalFocusManager.current
     val submit = {
         val submitted = ui.wordInput.text
@@ -50,7 +50,8 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
     val entry: @Composable () -> Unit = {
         WordEntry(ui.wordInput, { ui.wordInput = it; onClearIssue() }, submit,
             stringResource(R.string.words_new), stringResource(R.string.words_add), "words_add_input", "words_add",
-            enabled = state.readable, restoreFocus = ui.wordFocus == "add", onFocus = { ui.wordFocus = "add" }, canSubmit = !busy)
+            enabled = state.readable, restoreFocus = ui.wordFocus == "add", onFocus = { ui.wordFocus = "add" },
+            canSubmit = !busy, quickAdd = quickAdd)
         val error = if (!state.readable && !busy) VocabularyIssue.STORAGE else issue
         if (error != null) Text(stringResource(when (error) {
             VocabularyIssue.EMPTY -> R.string.words_empty_error
@@ -130,9 +131,15 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
 @Composable
 private fun WordEntry(value: TextFieldValue, onValue: (TextFieldValue) -> Unit, onSubmit: () -> Unit,
     label: String, action: String, inputTag: String, actionTag: String, enabled: Boolean,
-    restoreFocus: Boolean, onFocus: () -> Unit, canSubmit: Boolean = true) {
+    restoreFocus: Boolean, onFocus: () -> Unit, canSubmit: Boolean = true, quickAdd: Boolean = false) {
     val requester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (restoreFocus && enabled) requester.requestFocus() }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(enabled, quickAdd) {
+        if (enabled && (restoreFocus || quickAdd)) {
+            requester.requestFocus()
+            if (quickAdd) keyboard?.show()
+        }
+    }
     val field: @Composable (Modifier) -> Unit = { modifier ->
         OutlinedTextField(value, onValue, enabled = enabled, singleLine = true, label = { Text(label) },
             shape = RoundedCornerShape(14.dp), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
