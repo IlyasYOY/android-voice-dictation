@@ -79,6 +79,17 @@ class RecordingHistoryRuntimeTest {
         ids.forEach {repository.discard(it)}
         MainActivity.testNotice=null;MainActivity.testFactory=null
     } }
+    @Test fun widgetHistoryUsesFullDurableCountNotTheThreeWidgetRows() {
+        var selected = ""
+        instrumentation.runOnMainSync {
+            repeat(4) { selected = seed(SavedRecordingStatus.COMPLETE, "Synthetic widget recording") }
+        }
+        ActivityScenario.launch<SavedRecordingsActivity>(SavedRecordingsActivity.widgetIntent(context, selected)).use {
+            compose.onNodeWithTag("saved_recordings").assert(
+                hasContentDescription(context.getString(R.string.saved_recordings, 4), substring = true))
+        }
+    }
+
     @Test fun historyTapPlaybackCopyDeleteAndSwipeUseDurableRecords() {
         lateinit var success:String;lateinit var pending:String
         instrumentation.runOnMainSync { pending=seed(SavedRecordingStatus.PENDING);success=seed(SavedRecordingStatus.COMPLETE,transcript) }

@@ -127,7 +127,7 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
     }
     if (embedded) {
         if (wide) HistoryPanelHost(true, true, dismiss, content = content) else content()
-    } else HistoryPanelHost(wide, open || pendingDialog, dismiss, content)
+    } else HistoryPanelHost(wide, open || pendingDialog, dismiss, savedCount = recovery.savedCount, content = content)
     if ((wide || open || pendingDialog) && ui.limitOpen) HistoryLimitDialog(recovery.capacity,
         onSave = { limit -> runCatching { checkNotNull(repository).setHistoryLimit(limit) }.isSuccess },
         onDismiss = { ui.limitOpen = false })
@@ -137,12 +137,12 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HistoryPanelHost(wide: Boolean, open: Boolean, onDismiss: () -> Unit,
-    content: @Composable () -> Unit) {
+    savedCount: Int = 0, content: @Composable () -> Unit) {
     if (wide) Surface(Modifier.fillMaxSize().testTag("history_pane"), color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(28.dp)) { content() }
     else {
         val state = rememberStandardBottomSheetState(initialValue = if (open) SheetValue.Expanded else SheetValue.PartiallyExpanded)
-        HistoryDrawer(state, open, true, 0, {}, {}, onDismiss, Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
+        HistoryDrawer(state, open, true, savedCount, {}, {}, onDismiss, Modifier.fillMaxSize().safeDrawingPadding().imePadding(),
             main = { Box(Modifier.fillMaxSize()) }, content = content)
     }
 }
