@@ -60,6 +60,7 @@ internal object LauncherWidgets {
         scope = applicationScope
         val manager = AppWidgetManager.getInstance(context)
         observeWords(context)
+        scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { WidgetWaveforms.observeDecoded(context) }
         scope.launch {
             RecordingRecovery.processOwned.state.collect {
                 refreshStats(context, manager, manager.ids(context, StatsWidgetProvider::class.java))

@@ -14,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -23,20 +25,30 @@ import kotlinx.coroutines.withContext
  * The small memory cache is only presentation data and never deletes a recording or transcript.
  */
 internal object AndroidAudioWaveform {
-    private data class Key(val path: String, val size: Long, val modified: Long)
+    data class FileVersion(val file: File, val bytes: Long = file.length(), val modified: Long = file.lastModified())
     private val lock = Mutex()
-    private val cache = linkedMapOf<Key, List<Float>>()
+    private val cache = LinkedHashMap<FileVersion, List<Float>>(160, .75f, true)
+    private val updates = MutableSharedFlow<FileVersion>()
+    val decoded = updates.asSharedFlow()
+
+    // Launcher binder threads can read completed peaks without waiting for a decode.
+    fun cached(version: FileVersion): List<Float>? = synchronized(cache) { cache[version] }
+
     suspend fun read(file: File): List<Float>? = withContext(Dispatchers.IO) {
         lock.withLock {
-            val key = Key(file.absolutePath, file.length(), file.lastModified())
-            cache[key]?.let { return@withLock it }
+            val key = FileVersion(file)
+            cached(key)?.let { return@withLock it }
             val result = try { decode(file) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
             currentCoroutineContext().ensureActive()
             if (result != null) {
-                if (cache.size >= 16) cache.remove(cache.keys.first())
-                cache[key] = result
+                if (key != FileVersion(file)) return@withLock null
+                synchronized(cache) {
+                    cache[key] = result
+                    if (cache.size > 160) cache.remove(cache.keys.first())
+                }
+                updates.emit(key)
             }
             result
         }

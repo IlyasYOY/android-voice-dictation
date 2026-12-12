@@ -6,38 +6,42 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.SystemClock
 import androidx.core.graphics.createBitmap
 import io.github.ilyasyoy.voicedictation.R
 import io.github.ilyasyoy.voicedictation.playback.AndroidAudioWaveform
+import io.github.ilyasyoy.voicedictation.playback.AndroidAudioWaveform.FileVersion
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Defer decoding off the launcher binder. Only requested rows are queued; no polling or persistence. */
 internal object WidgetWaveforms {
-    private data class Key(val file: File, val bytes: Long, val modified: Long)
     private val lock = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val ready = LinkedHashMap<Key, List<Float>?>(128, .75f, true)
-    private val pending = linkedSetOf<Key>()
-    private var running: Key? = null
+    // A history decode can satisfy a visible widget row even during its retry backoff.
+    private val waiting = LinkedHashMap<FileVersion, Long>(128, .75f, true)
+    private val pending = linkedSetOf<FileVersion>()
+    private var running: FileVersion? = null
     private var draining = false
 
     fun thumbnail(context: Context, file: File?): Bitmap {
         val peaks = file?.let { audio ->
-            val key = Key(audio, audio.length(), audio.lastModified())
+            val key = FileVersion(audio)
             synchronized(lock) {
-                if (ready.containsKey(key)) ready[key]
-                else {
-                    if (running != key) {
+                AndroidAudioWaveform.cached(key) ?: run {
+                    val retryAt = waiting.getOrPut(key) { 0L }
+                    if (waiting.size > 160) waiting.remove(waiting.keys.first())
+                    if (running != key && SystemClock.elapsedRealtime() >= retryAt) {
                         pending.remove(key)
                         pending.add(key)
                         if (pending.size > 12) pending.remove(pending.first())
                         if (!draining) {
                             draining = true
-                            scope.launch { drain(context.applicationContext) }
+                            scope.launch { drain() }
                         }
                     }
                     null
@@ -63,7 +67,17 @@ internal object WidgetWaveforms {
     }
 
     @Suppress("DEPRECATION") // Matches the Android 8+ collection service adapter.
-    private suspend fun drain(context: Context) {
+    suspend fun observeDecoded(context: Context) {
+        AndroidAudioWaveform.decoded.collect { key ->
+            if (synchronized(lock) { waiting.remove(key) != null }) {
+                val manager = AppWidgetManager.getInstance(context)
+                val ids = manager.getAppWidgetIds(ComponentName(context, RecordingsWidgetProvider::class.java))
+                if (ids.isNotEmpty()) runCatching { manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_rows) }
+            }
+        }
+    }
+
+    private suspend fun drain() {
         while (true) {
             val key = synchronized(lock) {
                 val next = pending.lastOrNull()
@@ -75,17 +89,15 @@ internal object WidgetWaveforms {
                 running = next
                 next
             }
-            val peaks = AndroidAudioWaveform.read(key.file)
-            val matchesFile = key.bytes == key.file.length() && key.modified == key.file.lastModified()
-            synchronized(lock) {
-                ready[key] = if (matchesFile) peaks else null
-                if (ready.size > 160) ready.remove(ready.keys.first())
-                running = null
+            var peaks = AndroidAudioWaveform.read(key.file)
+            if (peaks == null && FileVersion(key.file) == key) {
+                delay(250)
+                peaks = AndroidAudioWaveform.read(key.file)
             }
-            if (peaks != null && matchesFile) {
-                val manager = AppWidgetManager.getInstance(context)
-                val ids = manager.getAppWidgetIds(ComponentName(context, RecordingsWidgetProvider::class.java))
-                if (ids.isNotEmpty()) runCatching { manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_rows) }
+            synchronized(lock) {
+                // One automatic retry. A persistent failure waits for fresh demand.
+                if (peaks == null && key in waiting) waiting[key] = SystemClock.elapsedRealtime() + 30_000L
+                running = null
             }
         }
     }
