@@ -17,30 +17,47 @@ import io.github.ilyasyoy.voicedictation.session.DictationSessions
 import io.github.ilyasyoy.voicedictation.ui.RecordingHistorySheet
 import io.github.ilyasyoy.voicedictation.ui.theme.VoiceDictationTheme
 
+internal data class HistoryWidgetSelection(val id: String, val play: Boolean, val delivery: Int)
+
 /** Bubble recovery uses the same sheet and actions as the main screen; no editor is retained. */
 class SavedRecordingsActivity: ComponentActivity() {
-    private var selectedRecord by mutableStateOf<String?>(null)
-    private var autoPlay by mutableStateOf(false)
+    private var selection by mutableStateOf<HistoryWidgetSelection?>(null)
+    private var delivery = 0
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(); DictationSessions.prepare(this)
-        selectedRecord = selection(intent)
-        autoPlay = selectedRecord != null && intent.getBooleanExtra(EXTRA_PLAY, false)
+        delivery = savedInstanceState?.getInt("delivery") ?: 0
+        selection = if (savedInstanceState == null) widgetSelectionFrom(intent, delivery) else {
+            savedInstanceState.getString("widget_id")?.let {
+                HistoryWidgetSelection(it, savedInstanceState.getBoolean(EXTRA_PLAY), delivery)
+            }
+        }
         setContent { VoiceDictationTheme { Surface(Modifier.fillMaxSize()) {
-            RecordingHistorySheet(onDismiss = ::finish, initialRecordId = selectedRecord, startPlayback = autoPlay)
+            RecordingHistorySheet(onDismiss = ::finish, selection = selection)
         } } }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("delivery", delivery)
+        selection?.let {
+            outState.putString("widget_id", it.id)
+            outState.putBoolean(EXTRA_PLAY, it.play)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        selectedRecord = selection(intent)
-        autoPlay = selectedRecord != null && intent.getBooleanExtra(EXTRA_PLAY, false)
+        delivery++
+        selection = widgetSelectionFrom(intent, delivery)
     }
 
-    private fun selection(intent: Intent) = intent.data?.takeIf {
+    private fun widgetSelectionFrom(intent: Intent, delivery: Int) = intent.data?.takeIf {
         intent.action == WIDGET_HISTORY && it.scheme == WIDGET_SCHEME && it.authority == "recording"
-    }?.lastPathSegment
+    }?.lastPathSegment?.let { HistoryWidgetSelection(it, intent.getBooleanExtra(EXTRA_PLAY, false), delivery) }
+
     internal companion object {
         private const val WIDGET_HISTORY = "io.github.ilyasyoy.voicedictation.widget.HISTORY"
         private const val EXTRA_PLAY = "widget_play_recording"

@@ -91,6 +91,35 @@ class RecordingHistoryRuntimeTest {
         }
     }
 
+    @Test fun widgetRowRevealsTheSameOlderTranscriptTwiceWithoutStartingPlayback() {
+        lateinit var selected: String
+        instrumentation.runOnMainSync {
+            selected = seed(SavedRecordingStatus.COMPLETE, "Older synthetic selection")
+            repeat(5) { seed(SavedRecordingStatus.COMPLETE, "Synthetic newer row") }
+        }
+        val template = SavedRecordingsActivity.widgetIntent(context)
+        val launch = android.app.PendingIntent.getActivity(context, 1, template, android.app.PendingIntent.FLAG_MUTABLE)
+        // The second delivery replaces Activity.intent. Keep the actual instance rather
+        // than matching lifecycle events against only the original, unfilled intent.
+        val activity = instrumentation.startActivitySync(template) as SavedRecordingsActivity
+        try {
+            val tag = "history_text_$selected"
+            compose.onNodeWithTag("history_list").assertExists()
+            compose.onNodeWithTag(tag).assertDoesNotExist()
+            repeat(2) { attempt ->
+                launch.send(context, 0, SavedRecordingsActivity.widgetSelection(selected))
+                compose.waitUntil(15_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithTag(tag).assertIsDisplayed().assertTextEquals("Older synthetic selection")
+                instrumentation.runOnMainSync { assertNull(ViewModelProvider(activity)[HistoryViewModel::class.java].playback.state.value.id) }
+                if (attempt == 0) {
+                    compose.onNodeWithTag("history_expand_$selected").performClick()
+                    compose.onNodeWithTag("words_tab").performClick()
+                    compose.onNodeWithTag(tag).assertDoesNotExist()
+                }
+            }
+        } finally { instrumentation.runOnMainSync { activity.finish() } }
+    }
+
     @Test fun widgetPlayOpensAndPlaysTheSelectedOlderRecording() {
         lateinit var selected: String
         instrumentation.runOnMainSync {

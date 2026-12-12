@@ -3,6 +3,7 @@ package io.github.ilyasyoy.voicedictation.ui
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
@@ -32,6 +33,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ilyasyoy.voicedictation.R
+import io.github.ilyasyoy.voicedictation.HistoryWidgetSelection
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import io.github.ilyasyoy.voicedictation.data.*
 import io.github.ilyasyoy.voicedictation.playback.*
 import io.github.ilyasyoy.voicedictation.session.*
@@ -50,23 +54,30 @@ private const val SAVED_TEXT_DELETE_ID = "unlinked-text"
 @Composable
 internal fun RecordingHistorySheet(onDismiss: () -> Unit, onRecordsChanged: () -> Unit = {},
     draft: HistoryDraft? = null, draftProblem: Boolean = false, onDraftEdit: ((String) -> Unit)? = null, onDraftClear: (() -> Unit)? = null,
-    initialRecordId: String? = null, startPlayback: Boolean = false) {
+    selection: HistoryWidgetSelection? = null) {
     val controller: HistoryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val recovery by RecordingRecovery.processOwned.state.collectAsStateWithLifecycle()
     HistoryPlaybackLifecycle(controller)
-    var playbackStarted by rememberSaveable(initialRecordId, startPlayback) { mutableStateOf(false) }
-    LaunchedEffect(initialRecordId, startPlayback, recovery.records) {
-        val id = initialRecordId ?: return@LaunchedEffect
-        if (!startPlayback || playbackStarted) return@LaunchedEffect
-        val record = recovery.records.firstOrNull { it.id == id } ?: return@LaunchedEffect
-        playbackStarted = true
-        if (record.status != SavedRecordingStatus.UPLOADING &&
-            runCatching { controller.repository?.audio(id)?.let { it.isFile && it.length() > 0 } == true }.getOrDefault(false)) {
-            controller.play(id)
+    val ui = rememberHistoryUiState()
+    var handled by rememberSaveable { mutableStateOf<Int?>(null) }
+    val pending = selection?.takeUnless { it.delivery == handled }
+    LaunchedEffect(selection) {
+        if (pending != null) {
+            ui.closeTransient()
+            ui.wordsSelected = false
         }
     }
-    HistoryPresentation(false, true, onDismiss, recovery, controller, rememberHistoryUiState(),
-        onRecordsChanged, draft, draftProblem, onDraftEdit, onDraftClear, initialRecordId = initialRecordId)
+    HistoryPresentation(false, true, onDismiss, recovery, controller, ui,
+        onRecordsChanged, draft, draftProblem, onDraftEdit, onDraftClear, selection = pending,
+        onSelectionShown = { request ->
+            handled = request.delivery
+            val player = controller.playback.state.value
+            if (request.play && !(player.id == request.id && (player.playing || player.loading)) &&
+                recovery.records.any { it.id == request.id && it.status != SavedRecordingStatus.UPLOADING } &&
+                runCatching { controller.repository?.audio(request.id)?.let { it.isFile && it.length() > 0 } == true }.getOrDefault(false)) {
+                controller.play(request.id)
+            }
+        })
 }
 
 @Composable
@@ -90,7 +101,7 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
     onDraftEdit: ((String) -> Unit)? = null, onDraftClear: (() -> Unit)? = null,
     sheetRegion: HistoryRegion? = null, windowWidth: Float = 0f, windowHeight: Float = 0f,
     onOpenForDialog: () -> Unit = {}, embedded: Boolean = false, onOfflineSettings: (() -> Unit)? = null,
-    initialRecordId: String? = null) {
+    selection: HistoryWidgetSelection? = null, onSelectionShown: (HistoryWidgetSelection) -> Unit = {}) {
     val pendingDialog = recovery.records.any { it.id == ui.deleteId } || ui.deleteId == SAVED_TEXT_DELETE_ID || ui.limitOpen
     val visible = wide || LocalHistoryContentVisible.current || pendingDialog
     LaunchedEffect(wide, pendingDialog, open) { if (!wide && pendingDialog && !open) onOpenForDialog() }
@@ -131,7 +142,7 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
             onSeek = controller::seek,
             onCloudReplay = if (localOnly) null else ({ id -> controller.replayThroughOpenAi(id, onRecordsChanged) }),
             replayFailure = replayFailure, onOfflineSettings = onOfflineSettings, downloadNeeded = downloadNeeded,
-            initialRecordId = initialRecordId,
+            selection = selection, onSelectionShown = onSelectionShown,
             waveform = { id, position, trackModifier -> LoadedAudioTrack(id, repository?.audio(id), position, trackModifier) })
         } })
         } else Box(Modifier.fillMaxSize()) // Keep sheet geometry, without decoding hidden history waveforms.
@@ -170,26 +181,39 @@ internal fun RecordingHistory(state: RecordingRecoveryState, playback: PlaybackS
     }, onProcess: ((String) -> Unit)? = null, onCancelProcessing: (String) -> Unit = {}, processingFailure: String? = null,
     cancellableProcessing: Set<String> = emptySet(), onSeek: ((String, Float) -> Unit)? = null,
     onCloudReplay: ((String) -> Unit)? = null, replayFailure: String? = null,
-    onOfflineSettings: (() -> Unit)? = null, downloadNeeded: Boolean = false, initialRecordId: String? = null) {
+    onOfflineSettings: (() -> Unit)? = null, downloadNeeded: Boolean = false, selection: HistoryWidgetSelection? = null, onSelectionShown: (HistoryWidgetSelection) -> Unit = {}) {
     val currentDraft = draft?.takeIf { it.visible }
-    var widgetSelectionHandled by rememberSaveable(initialRecordId) { mutableStateOf(false) }
-    LaunchedEffect(initialRecordId, state.records, widgetSelectionHandled) {
-        if (initialRecordId == null || widgetSelectionHandled) return@LaunchedEffect
-        var itemIndex = (if (state.capacity.full) 1 else 0) +
-            (if (state.storageProblem || draftProblem) 1 else 0) +
-            (if (currentDraft != null && currentDraft.sourceId == null) 1 else 0)
+    var highlighted by remember { mutableStateOf<HistoryWidgetSelection?>(null) }
+    val leadingItems = (if (state.capacity.full) 1 else 0) +
+        (if (state.storageProblem || draftProblem) 1 else 0) +
+        (if (currentDraft != null && currentDraft.sourceId == null) 1 else 0)
+    LaunchedEffect(selection, state.records, leadingItems) {
+        val request = selection ?: return@LaunchedEffect
+        var itemIndex = leadingItems
         val format = DateFormat.getDateInstance(DateFormat.MEDIUM)
         var previousDay: String? = null
         for (record in state.records) {
             val day = format.format(Date(record.createdAt))
             if (previousDay != day) itemIndex++
-            if (record.id == initialRecordId) {
+            if (record.id == request.id) {
+                val hasText = record.transcript.isNotBlank() || !state.receivedTexts[record.id].isNullOrBlank() ||
+                    currentDraft?.sourceId == record.id
+                if (hasText && record.id !in ui.expanded) ui.expanded.add(record.id)
                 ui.list.scrollToItem(itemIndex)
-                widgetSelectionHandled = true
+                snapshotFlow { ui.list.layoutInfo.visibleItemsInfo.any { it.key == request.id } }.first { it }
+                highlighted = request
+                onSelectionShown(request)
                 break
             }
             previousDay = day
             itemIndex++
+        }
+    }
+    LaunchedEffect(highlighted) {
+        if (highlighted != null) {
+            withFrameNanos { }
+            delay(3_000)
+            highlighted = null
         }
     }
     val deleteId = ui.deleteId
@@ -251,7 +275,7 @@ internal fun RecordingHistory(state: RecordingRecoveryState, playback: PlaybackS
                         rowDraft, if (rowDraft != null) onDraftEdit else null,
                         onPlay, onRetry, { ui.deleteId = record.id }, onCopy, waveform, ui,
                         onProcess, onCancelProcessing, processingFailure == record.id, record.id in cancellableProcessing, onSeek,
-                        onCloudReplay, replayFailure == record.id, onOfflineSettings, downloadNeeded)
+                        onCloudReplay, replayFailure == record.id, onOfflineSettings, downloadNeeded, highlighted?.id == record.id)
                 }
             }
         }
@@ -265,7 +289,7 @@ private fun HistoryMessage(record: SavedRecording, state: RecordingRecoveryState
     waveform: @Composable (String, Float, Modifier) -> Unit, ui: HistoryUiState,
     onProcess: ((String) -> Unit)?, onCancelProcessing: (String) -> Unit, processingFailure: Boolean, canCancelProcessing: Boolean,
     onSeek: ((String, Float) -> Unit)?, onCloudReplay: ((String) -> Unit)?, replayFailed: Boolean,
-    onOfflineSettings: (() -> Unit)?, downloadNeeded: Boolean) {
+    onOfflineSettings: (() -> Unit)?, downloadNeeded: Boolean, highlighted: Boolean) {
     val expanded = record.id in ui.expanded
     val text = draft?.text ?: state.receivedTexts[record.id] ?: record.transcript
     val owned = record.id in state.ownedIds
@@ -290,7 +314,8 @@ private fun HistoryMessage(record: SavedRecording, state: RecordingRecoveryState
     val busyLabel = stringResource(if (record.status == SavedRecordingStatus.CAPTURING) R.string.recording else R.string.transcribing)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         Surface(shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp, bottomStart = 24.dp, bottomEnd = 8.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+            border = if (highlighted) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(.96f).testTag("history_card_${record.id}").animateContentSize()) {
             Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
