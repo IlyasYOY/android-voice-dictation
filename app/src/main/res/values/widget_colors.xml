@@ -2,5 +2,5 @@
 <resources>
     <color name="widget_surface">#262136</color><color name="widget_text">#F2EDF8</color>
     <color name="widget_muted">#D0C5DF</color><color name="widget_accent">#D5BAFF</color>
-    <color name="widget_divider">#4E455E</color><color name="widget_trash_color">#F4A8BB</color>
+    <color name="widget_trash_color">#F4A8BB</color>
 </resources>
