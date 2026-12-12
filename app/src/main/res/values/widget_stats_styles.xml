@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="WidgetStatsCell">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_gravity">fill</item>
+        <item name="android:layout_columnWeight">1</item>
+        <item name="android:paddingHorizontal">1dp</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:autoSizeTextType">uniform</item>
+    </style>
+
+    <style name="WidgetStatsValue" parent="WidgetStatsCell">
+        <item name="android:layout_rowWeight">3</item>
+        <item name="android:gravity">bottom|center_horizontal</item>
+        <item name="android:autoSizePresetSizes">@array/widget_stats_value_sizes</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/widget_history_accent</item>
+        <item name="android:text">@string/stats_not_measured</item>
+    </style>
+
+    <style name="WidgetStatsLabel" parent="WidgetStatsCell">
+        <item name="android:layout_rowWeight">2</item>
+        <item name="android:gravity">top|center_horizontal</item>
+        <item name="android:autoSizePresetSizes">@array/widget_stats_label_sizes</item>
+        <item name="android:textColor">@color/widget_history_muted</item>
+    </style>
+
+    <!-- Keep compact fallbacks when the host is both narrow and using large text. -->
+    <array name="widget_stats_value_sizes">
+        <item>11dp</item>
+        <item>14dp</item>
+        <item>14sp</item>
+        <item>16sp</item>
+        <item>18sp</item>
+        <item>20sp</item>
+        <item>24sp</item>
+    </array>
+    <array name="widget_stats_label_sizes">
+        <item>10dp</item>
+        <item>10sp</item>
+        <item>11sp</item>
+        <item>12sp</item>
+    </array>
+</resources>
