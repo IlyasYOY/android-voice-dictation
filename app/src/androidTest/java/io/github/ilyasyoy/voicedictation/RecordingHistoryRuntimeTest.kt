@@ -13,6 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ilyasyoy.voicedictation.data.*
@@ -79,7 +80,7 @@ class RecordingHistoryRuntimeTest {
         ids.forEach {repository.discard(it)}
         MainActivity.testNotice=null;MainActivity.testFactory=null
     } }
-    @Test fun widgetHistoryUsesFullDurableCountNotTheThreeWidgetRows() {
+    @Test fun widgetHistoryUsesFullDurableCount() {
         var selected = ""
         instrumentation.runOnMainSync {
             repeat(4) { selected = seed(SavedRecordingStatus.COMPLETE, "Synthetic widget recording") }
@@ -87,6 +88,28 @@ class RecordingHistoryRuntimeTest {
         ActivityScenario.launch<SavedRecordingsActivity>(SavedRecordingsActivity.widgetIntent(context, selected)).use {
             compose.onNodeWithTag("saved_recordings").assert(
                 hasContentDescription(context.getString(R.string.saved_recordings, 4), substring = true))
+        }
+    }
+
+    @Test fun widgetPlayOpensAndPlaysTheSelectedOlderRecording() {
+        lateinit var selected: String
+        instrumentation.runOnMainSync {
+            selected = seed(SavedRecordingStatus.COMPLETE, "Synthetic older widget recording")
+            repeat(4) { seed(SavedRecordingStatus.COMPLETE, "Synthetic newer widget recording") }
+        }
+        val selection = SavedRecordingsActivity.widgetSelection(selected, play = true)
+        val intent = SavedRecordingsActivity.widgetIntent(context).apply { fillIn(selection, 0) }
+        assertTrue(repository.records().indexOfFirst { it.id == selected } >= 4)
+        ActivityScenario.launch<SavedRecordingsActivity>(intent).use { scenario ->
+            lateinit var model: HistoryViewModel
+            scenario.onActivity { model = ViewModelProvider(it)[HistoryViewModel::class.java] }
+            // Query the same state the row renders. A semantics query waits for Compose
+            // idleness while the progress indicator is animating, and can miss a short clip.
+            // position comes from MediaPlayer.currentPosition; a Play intent alone leaves it zero.
+            compose.waitUntil(15_000) {
+                val state = model.playback.state.value
+                state.id == selected && state.playing && state.position > 0
+            }
         }
     }
 

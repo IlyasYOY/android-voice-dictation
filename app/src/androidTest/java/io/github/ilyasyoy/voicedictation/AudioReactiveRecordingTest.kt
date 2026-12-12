@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ilyasyoy.voicedictation.audio.*
 import io.github.ilyasyoy.voicedictation.data.*
 import io.github.ilyasyoy.voicedictation.playback.AndroidAudioWaveform
+import io.github.ilyasyoy.voicedictation.widget.WidgetWaveforms
 import io.github.ilyasyoy.voicedictation.ui.design.*
 import java.io.File
 import kotlin.math.*
@@ -53,6 +54,55 @@ class AudioReactiveRecordingTest {
             } finally { runCatching { driver.close() }; target.delete() }
         }
     }
+    @Test fun gaplessM4aPreservesThePeakOnShortAndSparseDecodePaths() = runBlocking {
+        // Synthetic 16 kHz AAC-LC, 440 Hz carrier with a Gaussian pulse at 68% of
+        // the timeline. The M4A edit list carries encoder delay on the API 28 extractor.
+        for (seconds in listOf(2, 12)) {
+            val target = File.createTempFile("synthetic-pulse-", ".m4a", context.cacheDir)
+            try {
+                instrumentation.context.assets.open("peak-${seconds}s.m4a").use { source ->
+                    target.outputStream().use { source.copyTo(it) }
+                }
+                val original = target.readBytes()
+                assertEquals("ftyp", original.copyOfRange(4, 8).toString(Charsets.US_ASCII))
+                val extractor = MediaExtractor()
+                try {
+                    extractor.setDataSource(target.absolutePath)
+                    assertEquals(1, extractor.trackCount)
+                    assertEquals(MediaFormat.MIMETYPE_AUDIO_AAC, extractor.getTrackFormat(0).getString(MediaFormat.KEY_MIME))
+                } finally { extractor.release() }
+                val peaks = checkNotNull(AndroidAudioWaveform.read(target)) { "No waveform for ${seconds}s M4A" }
+                assertEquals(40, peaks.size)
+                assertTrue(peaks.all { it.isFinite() && it in 0f..1f })
+                assertTrue(peaks.max() - peaks.min() > .8f)
+                assertArrayEquals(original, target.readBytes())
+                assertTrue("Peak in wrong region: $peaks", peaks.indexOf(peaks.max()) in 24..30)
+                assertTrue("Quiet regions lost: $peaks", peaks.take(8).all { it < .15f } && peaks.takeLast(4).all { it < .15f })
+            } finally { target.delete() }
+        }
+    }
+
+    @Test fun widgetRecoversWhenHistoryDecodesAnUnchangedFileAfterAReadFailure() = runBlocking {
+        val target = File.createTempFile("synthetic-unreadable-", ".m4a", context.cacheDir)
+        fun hasTallBars(bitmap: Bitmap) = (0 until bitmap.width).any { bitmap.getPixel(it, 8) ushr 24 != 0 }
+        try {
+            instrumentation.context.assets.open("peak-2s.m4a").use { source ->
+                target.outputStream().use { source.copyTo(it) }
+            }
+            val version = AndroidAudioWaveform.FileVersion(target)
+            assertTrue(target.setReadable(false, false))
+            assertFalse(hasTallBars(WidgetWaveforms.thumbnail(context, target)))
+            assertNull(AndroidAudioWaveform.read(target))
+            assertTrue(target.setReadable(true, true))
+            assertEquals(version, AndroidAudioWaveform.FileVersion(target))
+            assertNotNull(AndroidAudioWaveform.read(target))
+            assertTrue(hasTallBars(WidgetWaveforms.thumbnail(context, target)))
+        } finally {
+            target.setReadable(true, true)
+            target.delete()
+        }
+    }
+
     @Test fun actualMicrophoneStopRestartCancelAndRecoveryKeepHistoryOwnership() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         val store = AndroidRecordingStorage.repository(context)

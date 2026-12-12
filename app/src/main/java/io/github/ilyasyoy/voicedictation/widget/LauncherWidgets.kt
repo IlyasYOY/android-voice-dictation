@@ -12,7 +12,9 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import io.github.ilyasyoy.voicedictation.R
 import io.github.ilyasyoy.voicedictation.SavedRecordingsActivity
+import io.github.ilyasyoy.voicedictation.data.AndroidRecordingStorage
 import io.github.ilyasyoy.voicedictation.data.AndroidVocabularyStorage
+import io.github.ilyasyoy.voicedictation.data.SavedRecordingStatus
 import io.github.ilyasyoy.voicedictation.data.VocabularyState
 import io.github.ilyasyoy.voicedictation.session.RecordingRecovery
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.NumberFormat
 import java.util.Date
 
@@ -57,6 +60,7 @@ internal object LauncherWidgets {
         scope = applicationScope
         val manager = AppWidgetManager.getInstance(context)
         observeWords(context)
+        scope.launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { WidgetWaveforms.observeDecoded(context) }
         scope.launch {
             RecordingRecovery.processOwned.state.collect {
                 refreshStats(context, manager, manager.ids(context, StatsWidgetProvider::class.java))
@@ -105,33 +109,23 @@ internal object LauncherWidgets {
         return statisticsUpdate
     }
 
+    @Suppress("DEPRECATION") // Same Android 8+ collection adapter as Custom words.
     fun updateRecordings(context: Context, manager: AppWidgetManager, ids: IntArray) {
         if (ids.isEmpty()) return
         val state = RecordingRecovery.processOwned.state.value
         val readable = state.capacity.readable && !state.storageProblem
-        val rows = if (readable) widgetRecordings(state.records) else emptyList()
         val views = RemoteViews(context.packageName, R.layout.widget_recordings).apply {
-            setOnClickPendingIntent(android.R.id.background, widgetLink(context, SavedRecordingsActivity.widgetIntent(context)))
-            setViewVisibility(R.id.widget_empty, if (rows.isEmpty()) View.VISIBLE else View.GONE)
+            setOnClickPendingIntent(R.id.widget_history_title,
+                widgetLink(context, SavedRecordingsActivity.widgetIntent(context)))
+            setRemoteAdapter(R.id.widget_rows, Intent(context, WidgetRecordingsService::class.java))
+            setEmptyView(R.id.widget_rows, R.id.widget_empty)
             setTextViewText(R.id.widget_empty, context.getString(if (readable) R.string.saved_empty else R.string.stats_unavailable))
-            removeAllViews(R.id.widget_rows)
-            val date = DateFormat.getMediumDateFormat(context)
-            val time = DateFormat.getTimeFormat(context)
-            val durationNumber = NumberFormat.getIntegerInstance().apply { minimumIntegerDigits = 2; isGroupingUsed = false }
-            rows.forEach { row ->
-                addView(R.id.widget_rows, RemoteViews(context.packageName, R.layout.widget_recording_row).apply {
-                    val moment = Date(row.createdAt)
-                    setTextViewText(R.id.widget_recording_label, context.getString(
-                        R.string.widget_recording_time, date.format(moment), time.format(moment)))
-                    setTextViewText(R.id.widget_recording_duration, if (row.durationSeconds > 0)
-                        context.getString(R.string.widget_duration, durationNumber.format(row.durationSeconds / 60),
-                            durationNumber.format(row.durationSeconds % 60))
-                    else context.getString(R.string.stats_not_measured))
-                    setOnClickPendingIntent(R.id.widget_row, widgetLink(context, SavedRecordingsActivity.widgetIntent(context, row.id)))
-                })
-            }
+            // Explicit and private target; the launcher fills only the selected ID and action.
+            setPendingIntentTemplate(R.id.widget_rows, PendingIntent.getActivity(context, 0,
+                SavedRecordingsActivity.widgetIntent(context), PendingIntent.FLAG_MUTABLE))
         }
         manager.updateAppWidget(ids, views)
+        manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_rows)
     }
 
     @Suppress("DEPRECATION") // Collection service also supports Android 8–11.
@@ -186,5 +180,65 @@ class WidgetWordsService : RemoteViewsService() {
         override fun getViewTypeCount() = 1
         override fun getItemId(position: Int) = position.toLong()
         override fun hasStableIds() = false
+    }
+}
+
+/** Publishes display metadata and private activity links, never audio or transcript data. */
+class WidgetRecordingsService : RemoteViewsService() {
+    private data class Row(val recording: WidgetRecording, val audio: File?, val playable: Boolean, val stableId: Long)
+    override fun onGetViewFactory(intent: Intent) = object : RemoteViewsFactory {
+        @Volatile private var rows = emptyList<Row>()
+        private val stableIds = mutableMapOf<String, Long>()
+        private var nextId = 0L
+
+        override fun onCreate() = Unit
+        override fun onDataSetChanged() {
+            val state = RecordingRecovery.processOwned.state.value
+            if (!state.capacity.readable || state.storageProblem) {
+                rows = emptyList()
+                return
+            }
+            val repository = runCatching { AndroidRecordingStorage.repository(applicationContext) }.getOrNull()
+            val uploading = state.records.filter { it.status == SavedRecordingStatus.UPLOADING }.map { it.id }.toSet()
+            val records = widgetRecordings(state.records)
+            stableIds.keys.retainAll(records.map { it.id }.toSet())
+            rows = records.map { record ->
+                val audio = runCatching {
+                    repository?.audio(record.id)?.takeIf { it.isFile && it.length() > 0 }
+                }.getOrNull()
+                Row(record, audio, audio != null && record.id !in uploading,
+                    stableIds.getOrPut(record.id) { nextId++ })
+            }
+        }
+        override fun onDestroy() { rows = emptyList() }
+        override fun getCount() = rows.size
+        override fun getViewAt(position: Int): RemoteViews? {
+            val (row, audio, playable) = rows.getOrNull(position) ?: return null
+            val date = DateFormat.getMediumDateFormat(applicationContext)
+            val time = DateFormat.getTimeFormat(applicationContext)
+            val moment = Date(row.createdAt)
+            val dateLabel = date.format(moment)
+            val timeLabel = time.format(moment)
+            val stamp = getString(R.string.widget_recording_time, dateLabel, timeLabel)
+            val number = NumberFormat.getIntegerInstance().apply { minimumIntegerDigits = 2; isGroupingUsed = false }
+            return RemoteViews(packageName, R.layout.widget_recording_row).apply {
+                setTextViewText(R.id.widget_recording_label, stamp)
+                setImageViewBitmap(R.id.widget_recording_waveform, WidgetWaveforms.thumbnail(applicationContext, audio))
+                setTextViewText(R.id.widget_recording_duration, if (row.durationSeconds > 0)
+                    getString(R.string.widget_duration, number.format(row.durationSeconds / 60),
+                        number.format(row.durationSeconds % 60))
+                else getString(R.string.stats_not_measured))
+                setOnClickFillInIntent(R.id.widget_row, SavedRecordingsActivity.widgetSelection(row.id))
+                setViewVisibility(R.id.widget_recording_play, if (playable) View.VISIBLE else View.INVISIBLE)
+                if (playable) {
+                    setContentDescription(R.id.widget_recording_play, "${getString(R.string.history_play)}, $stamp")
+                    setOnClickFillInIntent(R.id.widget_recording_play, SavedRecordingsActivity.widgetSelection(row.id, play = true))
+                }
+            }
+        }
+        override fun getLoadingView(): RemoteViews? = null
+        override fun getViewTypeCount() = 1
+        override fun getItemId(position: Int) = rows.getOrNull(position)?.stableId ?: -1
+        override fun hasStableIds() = true
     }
 }

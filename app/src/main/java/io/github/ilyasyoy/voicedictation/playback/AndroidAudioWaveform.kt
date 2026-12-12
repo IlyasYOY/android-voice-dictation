@@ -14,6 +14,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -23,20 +25,30 @@ import kotlinx.coroutines.withContext
  * The small memory cache is only presentation data and never deletes a recording or transcript.
  */
 internal object AndroidAudioWaveform {
-    private data class Key(val path: String, val size: Long, val modified: Long)
+    data class FileVersion(val file: File, val bytes: Long = file.length(), val modified: Long = file.lastModified())
     private val lock = Mutex()
-    private val cache = linkedMapOf<Key, List<Float>>()
+    private val cache = LinkedHashMap<FileVersion, List<Float>>(160, .75f, true)
+    private val updates = MutableSharedFlow<FileVersion>()
+    val decoded = updates.asSharedFlow()
+
+    // Launcher binder threads can read completed peaks without waiting for a decode.
+    fun cached(version: FileVersion): List<Float>? = synchronized(cache) { cache[version] }
+
     suspend fun read(file: File): List<Float>? = withContext(Dispatchers.IO) {
         lock.withLock {
-            val key = Key(file.absolutePath, file.length(), file.lastModified())
-            cache[key]?.let { return@withLock it }
+            val key = FileVersion(file)
+            cached(key)?.let { return@withLock it }
             val result = try { decode(file) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { null }
             currentCoroutineContext().ensureActive()
             if (result != null) {
-                if (cache.size >= 16) cache.remove(cache.keys.first())
-                cache[key] = result
+                if (key != FileVersion(file)) return@withLock null
+                synchronized(cache) {
+                    cache[key] = result
+                    if (cache.size > 160) cache.remove(cache.keys.first())
+                }
+                updates.emit(key)
             }
             result
         }
@@ -62,18 +74,30 @@ internal object AndroidAudioWaveform {
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
             extractor.selectTrack(track)
             val raw = mime == "audio/raw"
-            if (!raw) {
-                decoder = MediaCodec.createDecoderByType(mime)
-                decoder.configure(format, null, null, 0)
-                decoder.start()
+            if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
+                // The extractor describes gapless trimming for the entire original track.
+                // Our sampled access units form a different stream; trimming those would
+                // discard real windows (e.g. 16 frames on the API 28 Google AAC codec).
+                // These wire keys also occur below API 30, which first exposed the constants.
+                for (key in listOf("encoder-delay", "encoder-padding")) {
+                    if (format.containsKey(key)) format.setInteger(key, 0)
+                }
+                val frameUs = 1_024_000_000L / format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                if (duration > 80 * frameUs) {
+                    decoder = startDecoder(mime, format)
+                    val fast = try {
+                        sampleAac(extractor, decoder, format, duration, deadline)
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: IllegalStateException) { null }
+                    if (fast != null) return fast
+                    decoder.release()
+                    decoder = null
+                }
+                if (SystemClock.elapsedRealtime() >= deadline) return null
+                decoder = startDecoder(mime, format)
+                return sampleAacTimeline(extractor, decoder, duration, frameUs, deadline)
             }
-            // AAC frames are independently addressable. Feed small windows through
-            // one decoder run, rather than flushing/reconfiguring it forty times.
-            // The first frame in each window restores overlap history; measure
-            // the second. This bounds work even for long retained recordings.
-            if (mime == "audio/mp4a-latm" && decoder != null) {
-                return sampleAac(extractor, decoder, format, duration, deadline)
-            }
+            if (!raw) decoder = startDecoder(mime, format)
             val pcm = ByteBuffer.allocate(65_536).order(ByteOrder.LITTLE_ENDIAN)
             val peaks = ArrayList<Float>(40)
             val info = MediaCodec.BufferInfo()
@@ -133,6 +157,81 @@ internal object AndroidAudioWaveform {
         }
     }
 
+    private fun startDecoder(mime: String, format: MediaFormat): MediaCodec {
+        val codec = MediaCodec.createDecoderByType(mime)
+        try {
+            codec.configure(format, null, null, 0)
+            codec.start()
+            return codec
+        } catch (e: Exception) {
+            codec.release()
+            throw e
+        }
+    }
+
+    // Use original timestamps and measure actual PCM. Short clips cost less to decode
+    // in order. On a long clip skip to just before each outstanding target and give
+    // the decoder contiguous preroll. Never scan an unbounded file to fill a thumbnail.
+    private suspend fun sampleAacTimeline(extractor: MediaExtractor, codec: MediaCodec,
+        duration: Long, frameUs: Long, deadline: Long): List<Float>? {
+        val peaks = ArrayList<Float>(40)
+        val info = MediaCodec.BufferInfo()
+        extractor.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        var inputEnded = false
+        var packets = 0
+        while (peaks.size < 40 && packets <= 480 && SystemClock.elapsedRealtime() < deadline) {
+            currentCoroutineContext().ensureActive()
+            val input = if (inputEnded) -1 else codec.dequeueInputBuffer(0)
+            if (input >= 0) {
+                val buffer = checkNotNull(codec.getInputBuffer(input))
+                buffer.clear()
+                val size = extractor.readSampleData(buffer, 0)
+                inputEnded = size < 0
+                codec.queueInputBuffer(input, 0, size.coerceAtLeast(0), extractor.sampleTime.coerceAtLeast(0),
+                    if (inputEnded) MediaCodec.BUFFER_FLAG_END_OF_STREAM else 0)
+                if (!inputEnded) { extractor.advance(); packets++ }
+            }
+            val output = codec.dequeueOutputBuffer(info, 10_000)
+            if (output < 0) continue
+            var seekUs: Long? = null
+            try {
+                if (info.size > 0) {
+                    val pcm = checkNotNull(codec.getOutputBuffer(output)).order(ByteOrder.LITTLE_ENDIAN)
+                    val format = codec.getOutputFormat(output)
+                    val encoding = encoding(format)
+                    val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    val frameBytes = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) *
+                        if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
+                    val frames = info.size / frameBytes
+                    val end = info.presentationTimeUs + frames * 1_000_000L / rate
+                    while (peaks.size < 40) {
+                        val target = duration * peaks.size / 40
+                        if (target >= end) {
+                            if (target - end > 4 * frameUs) seekUs = target - 2 * frameUs
+                            break
+                        }
+                        // A gap in codec output has no measured amplitude for this target.
+                        if (info.presentationTimeUs > target + frameUs) return null
+                        val offset = ((target - info.presentationTimeUs).coerceAtLeast(0) * rate / 1_000_000L).toInt()
+                        val count = minOf(512, frames - offset, (duration / 40 * rate / 1_000_000L).toInt().coerceAtLeast(1))
+                        val start = info.offset + offset * frameBytes
+                        pcm.limit(start + count * frameBytes)
+                        pcm.position(start)
+                        peaks += peak(pcm, encoding)
+                    }
+                }
+            } finally { codec.releaseOutputBuffer(output, false) }
+            if (seekUs != null) {
+                codec.flush()
+                extractor.seekTo(seekUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                inputEnded = false
+            } else if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+        }
+        if (peaks.size != 40) return null
+        val maximum = peaks.max()
+        return if (maximum > 0f) peaks.map { it / maximum } else peaks
+    }
+
     private suspend fun sampleAac(extractor: MediaExtractor, codec: MediaCodec,
         format: MediaFormat, duration: Long, deadline: Long): List<Float>? {
         val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -143,11 +242,17 @@ internal object AndroidAudioWaveform {
         val info = MediaCodec.BufferInfo()
         var slot = 0
         var ended = false
+        var outputEncoding = AudioFormat.ENCODING_PCM_16BIT
+        var lastProgress = SystemClock.elapsedRealtime()
         while (!ended) {
             currentCoroutineContext().ensureActive()
-            if (SystemClock.elapsedRealtime() >= deadline) return null
-            val input = if (slot <= 80) codec.dequeueInputBuffer(0) else -1
-            if (input >= 0) {
+            val now = SystemClock.elapsedRealtime()
+            if (now >= deadline || now - lastProgress > 1_500L) return null
+            // Feed the available input buffers before waiting for output. Neither the
+            // extractor nor the codec needs to be queried for the same format per bar.
+            while (slot <= 80 && SystemClock.elapsedRealtime() < deadline) {
+                val input = codec.dequeueInputBuffer(0)
+                if (input < 0) break
                 if (slot < 80) {
                     if (slot % 2 == 0) {
                         val target = duration * (slot / 2) / 40
@@ -158,16 +263,19 @@ internal object AndroidAudioWaveform {
                     val size = extractor.readSampleData(buffer, 0)
                     if (size <= 0) return null
                     codec.queueInputBuffer(input, 0, size, slot * frameTime, 0)
-                    // Reuse the final valid frame for a window at the clip tail.
-                    if (extractor.sampleTime + frameTime < duration) extractor.advance()
-                    slot++
+                    // Only the second access unit is contiguous. The next pair seeks
+                    // independently. A premature EOF falls back to the original timeline.
+                    if (slot % 2 == 0 && !extractor.advance()) return null
                 } else {
                     codec.queueInputBuffer(input, 0, 0, slot * frameTime, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                    slot++
                 }
+                slot++
+                lastProgress = SystemClock.elapsedRealtime()
             }
-            val output = codec.dequeueOutputBuffer(info, 10_000)
+            val output = codec.dequeueOutputBuffer(info, 1_000)
+            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) outputEncoding = encoding(codec.outputFormat)
             if (output >= 0) {
+                lastProgress = SystemClock.elapsedRealtime()
                 try {
                     if (info.size > 0) {
                         val outputSlot = ((info.presentationTimeUs + frameTime / 2) / frameTime).toInt()
@@ -175,7 +283,7 @@ internal object AndroidAudioWaveform {
                             val buffer = checkNotNull(codec.getOutputBuffer(output)).order(ByteOrder.LITTLE_ENDIAN)
                             buffer.position(info.offset); buffer.limit(info.offset + info.size)
                             val bucket = outputSlot / 2
-                            peaks[bucket] = peak(buffer, encoding(codec.getOutputFormat(output)))
+                            peaks[bucket] = peak(buffer, outputEncoding)
                             measured[bucket] = true
                         }
                     }

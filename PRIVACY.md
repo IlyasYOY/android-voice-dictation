@@ -40,7 +40,7 @@ The release app has no analytics/advertising/crash-upload SDK or automatic diagn
 
 ## Android home-screen widgets
 
-Adding a widget deliberately displays selected local data to the Android launcher and anyone who can see that home screen. Statistics shows totals and pace; History shows recent recording dates and durations without transcripts or audio; Custom words shows the terms you saved. Remove a widget to stop displaying its data on that home screen. Widget actions themselves do not send data over the network; adding and deleting terms use the same local vocabulary as the app.
+Adding a widget deliberately displays selected local data to the Android launcher and anyone who can see that home screen. Statistics shows totals and pace; History displays saved recording dates, durations and a small waveform image derived from each visible recording. Transcripts and audio files are not shared with the launcher; Play opens the app and plays the selected local audio there. Custom words shows the terms you saved. Remove a widget to stop displaying its data on that home screen. Widget actions themselves do not send data over the network; adding and deleting terms use the same local vocabulary as the app.
 
 ## Other apps, clipboard and the floating control
 
