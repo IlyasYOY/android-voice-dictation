@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_history_background">#F5F1FA</color>
+    <color name="widget_history_surface">#FCF9FF</color>
+    <color name="widget_history_text">#30293F</color>
+    <color name="widget_history_muted">#746A82</color>
+    <color name="widget_history_accent">#7856B1</color>
+    <color name="widget_history_on_accent">#FFFFFF</color>
+</resources>

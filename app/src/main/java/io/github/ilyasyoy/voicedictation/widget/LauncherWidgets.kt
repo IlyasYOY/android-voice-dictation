@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.NumberFormat
 import java.util.Date
 
@@ -183,9 +184,11 @@ class WidgetWordsService : RemoteViewsService() {
 
 /** Publishes display metadata and private activity links, never audio or transcript data. */
 class WidgetRecordingsService : RemoteViewsService() {
-    private data class Row(val recording: WidgetRecording, val playable: Boolean)
+    private data class Row(val recording: WidgetRecording, val audio: File?, val playable: Boolean, val stableId: Long)
     override fun onGetViewFactory(intent: Intent) = object : RemoteViewsFactory {
         @Volatile private var rows = emptyList<Row>()
+        private val stableIds = mutableMapOf<String, Long>()
+        private var nextId = 0L
 
         override fun onCreate() = Unit
         override fun onDataSetChanged() {
@@ -196,17 +199,20 @@ class WidgetRecordingsService : RemoteViewsService() {
             }
             val repository = runCatching { AndroidRecordingStorage.repository(applicationContext) }.getOrNull()
             val uploading = state.records.filter { it.status == SavedRecordingStatus.UPLOADING }.map { it.id }.toSet()
-            rows = widgetRecordings(state.records).map { record ->
-                val playable = record.id !in uploading && runCatching {
-                    repository?.audio(record.id)?.let { it.isFile && it.length() > 0 } == true
-                }.getOrDefault(false)
-                Row(record, playable)
+            val records = widgetRecordings(state.records)
+            stableIds.keys.retainAll(records.map { it.id }.toSet())
+            rows = records.map { record ->
+                val audio = runCatching {
+                    repository?.audio(record.id)?.takeIf { it.isFile && it.length() > 0 }
+                }.getOrNull()
+                Row(record, audio, audio != null && record.id !in uploading,
+                    stableIds.getOrPut(record.id) { nextId++ })
             }
         }
         override fun onDestroy() { rows = emptyList() }
         override fun getCount() = rows.size
         override fun getViewAt(position: Int): RemoteViews? {
-            val (row, playable) = rows.getOrNull(position) ?: return null
+            val (row, audio, playable) = rows.getOrNull(position) ?: return null
             val date = DateFormat.getMediumDateFormat(applicationContext)
             val time = DateFormat.getTimeFormat(applicationContext)
             val moment = Date(row.createdAt)
@@ -215,7 +221,8 @@ class WidgetRecordingsService : RemoteViewsService() {
             val stamp = getString(R.string.widget_recording_time, dateLabel, timeLabel)
             val number = NumberFormat.getIntegerInstance().apply { minimumIntegerDigits = 2; isGroupingUsed = false }
             return RemoteViews(packageName, R.layout.widget_recording_row).apply {
-                setTextViewText(R.id.widget_recording_label, "$dateLabel\n$timeLabel")
+                setTextViewText(R.id.widget_recording_label, stamp)
+                setImageViewBitmap(R.id.widget_recording_waveform, WidgetWaveforms.thumbnail(applicationContext, audio))
                 setTextViewText(R.id.widget_recording_duration, if (row.durationSeconds > 0)
                     getString(R.string.widget_duration, number.format(row.durationSeconds / 60),
                         number.format(row.durationSeconds % 60))
@@ -230,7 +237,7 @@ class WidgetRecordingsService : RemoteViewsService() {
         }
         override fun getLoadingView(): RemoteViews? = null
         override fun getViewTypeCount() = 1
-        override fun getItemId(position: Int) = position.toLong()
-        override fun hasStableIds() = false
+        override fun getItemId(position: Int) = rows.getOrNull(position)?.stableId ?: -1
+        override fun hasStableIds() = true
     }
 }

@@ -74,4 +74,4 @@ Architecture and safety contracts are in [docs/architecture.md](docs/architectur
 
 ## Android home-screen widgets
 
-Add **Statistics**, **History** or **Custom words** separately from your launcher's widgets picker. Statistics opens the full report. History scrolls through saved recordings by date and duration without displaying their text. Tap a row to open it in the app, or tap Play to open and play that recording. Custom words lets you add a term and confirm deletion of an existing one. Home-screen widgets display their information to anyone who can see your launcher.
+Add **Statistics**, **History** or **Custom words** separately from your launcher's widgets picker. Statistics opens the full report. History scrolls through saved recordings with local waveform previews, dates and durations without displaying their text. Tap a row to open it in the app, or tap Play to open and play that recording. Custom words lets you add a term and confirm deletion of an existing one. Home-screen widgets display their information to anyone who can see your launcher.
