@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.core.graphics.createBitmap
 import io.github.ilyasyoy.voicedictation.R
 import io.github.ilyasyoy.voicedictation.playback.AndroidAudioWaveform
 import java.io.File
@@ -43,7 +44,7 @@ internal object WidgetWaveforms {
                 }
             }
         }
-        val bitmap = Bitmap.createBitmap(160, 32, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(160, 32)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = context.getColor(R.color.widget_history_accent)
             alpha = 97 // Same resting 38% opacity as the in-app waveform.
