@@ -21,14 +21,17 @@ class WidgetDataTest {
         assertEquals(WidgetStats(null, null, null), widgetStats(state.copy(capacity = HistoryCapacity(readable = false))))
     }
 
-    @Test fun historyShowsOnlyThreeMostRecentAudioMetadataRows() {
-        val rows = listOf(complete.copy(id = "b", createdAt = 200),
-            complete.copy(id = "deleted", createdAt = 900, status = SavedRecordingStatus.DELETING),
-            complete.copy(id = "legacy", createdAt = 800, kind = SavedRecordingKind.LEGACY_TEXT),
-            complete.copy(id = "capturing", createdAt = 700, status = SavedRecordingStatus.CAPTURING),
-            complete.copy(id = "d", createdAt = 400, status = SavedRecordingStatus.FAILED, durationSeconds = 5),
-            complete.copy(id = "c", createdAt = 300), complete)
-        assertEquals(listOf(WidgetRecording("d", 400, 5), WidgetRecording("c", 300, 10), WidgetRecording("b", 200, 10)),
-            widgetRecordings(rows))
+    @Test fun historyIncludesEverySavedRowInAppOrder() {
+        val saved = (100 downTo 1).map { index ->
+            complete.copy(id = "record-$index", createdAt = index.toLong())
+        }
+        val legacy = complete.copy(id = "legacy", kind = SavedRecordingKind.LEGACY_TEXT)
+        val rows = listOf(complete.copy(id = "deleted", status = SavedRecordingStatus.DELETING),
+            complete.copy(id = "capturing", status = SavedRecordingStatus.CAPTURING)) + saved + legacy
+        val visible = widgetRecordings(rows)
+        assertEquals(101, visible.size)
+        assertEquals(saved.map { it.id } + "legacy", visible.map { it.id })
+        assertEquals(1L, visible[99].createdAt)
+        assertEquals(10, visible.first().durationSeconds)
     }
 }

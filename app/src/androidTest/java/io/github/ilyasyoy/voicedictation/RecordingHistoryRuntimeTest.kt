@@ -79,7 +79,7 @@ class RecordingHistoryRuntimeTest {
         ids.forEach {repository.discard(it)}
         MainActivity.testNotice=null;MainActivity.testFactory=null
     } }
-    @Test fun widgetHistoryUsesFullDurableCountNotTheThreeWidgetRows() {
+    @Test fun widgetHistoryUsesFullDurableCount() {
         var selected = ""
         instrumentation.runOnMainSync {
             repeat(4) { selected = seed(SavedRecordingStatus.COMPLETE, "Synthetic widget recording") }
@@ -87,6 +87,25 @@ class RecordingHistoryRuntimeTest {
         ActivityScenario.launch<SavedRecordingsActivity>(SavedRecordingsActivity.widgetIntent(context, selected)).use {
             compose.onNodeWithTag("saved_recordings").assert(
                 hasContentDescription(context.getString(R.string.saved_recordings, 4), substring = true))
+        }
+    }
+
+    @Test fun widgetPlayOpensAndPlaysTheSelectedOlderRecording() {
+        lateinit var selected: String
+        instrumentation.runOnMainSync {
+            selected = seed(SavedRecordingStatus.COMPLETE, "Synthetic older widget recording")
+            repeat(4) { seed(SavedRecordingStatus.COMPLETE, "Synthetic newer widget recording") }
+        }
+        val selection = SavedRecordingsActivity.widgetSelection(selected, play = true)
+        val intent = SavedRecordingsActivity.widgetIntent(context).apply { fillIn(selection, 0) }
+        ActivityScenario.launch<SavedRecordingsActivity>(intent).use {
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithContentDescription(
+                    context.getString(R.string.history_pause), substring = true
+                ).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("history_play_$selected")
+                .assert(hasContentDescription(context.getString(R.string.history_pause), substring = true))
         }
     }
 

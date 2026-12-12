@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_row" android:layout_width="match_parent" android:layout_height="40dp"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_row" android:layout_width="match_parent" android:layout_height="52dp"
     android:orientation="horizontal" android:gravity="center_vertical" android:paddingHorizontal="4dp">
-    <ImageView android:layout_width="20dp" android:layout_height="20dp" android:layout_marginEnd="8dp"
+    <ImageView android:id="@+id/widget_recording_play" android:layout_width="48dp" android:layout_height="48dp"
+        android:padding="10dp" android:src="@drawable/widget_play" android:contentDescription="@string/history_play" />
+    <ImageView android:layout_width="16dp" android:layout_height="16dp" android:layout_marginEnd="6dp"
         android:src="@drawable/widget_wave" android:importantForAccessibility="no" />
     <TextView android:id="@+id/widget_recording_label" android:layout_width="0dp" android:layout_height="wrap_content"
-        android:layout_weight="1" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:textColor="@color/widget_text" />
+        android:layout_weight="1" android:textSize="13sp" android:maxLines="2" android:ellipsize="end" android:textColor="@color/widget_text" />
     <TextView android:id="@+id/widget_recording_duration" android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_marginStart="6dp" android:textSize="12sp" android:textColor="@color/widget_muted" />
 </LinearLayout>

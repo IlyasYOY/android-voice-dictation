@@ -50,10 +50,21 @@ private const val SAVED_TEXT_DELETE_ID = "unlinked-text"
 @Composable
 internal fun RecordingHistorySheet(onDismiss: () -> Unit, onRecordsChanged: () -> Unit = {},
     draft: HistoryDraft? = null, draftProblem: Boolean = false, onDraftEdit: ((String) -> Unit)? = null, onDraftClear: (() -> Unit)? = null,
-    initialRecordId: String? = null) {
+    initialRecordId: String? = null, startPlayback: Boolean = false) {
     val controller: HistoryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val recovery by RecordingRecovery.processOwned.state.collectAsStateWithLifecycle()
     HistoryPlaybackLifecycle(controller)
+    var playbackStarted by rememberSaveable(initialRecordId, startPlayback) { mutableStateOf(false) }
+    LaunchedEffect(initialRecordId, startPlayback, recovery.records) {
+        val id = initialRecordId ?: return@LaunchedEffect
+        if (!startPlayback || playbackStarted) return@LaunchedEffect
+        val record = recovery.records.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        playbackStarted = true
+        if (record.status != SavedRecordingStatus.UPLOADING &&
+            runCatching { controller.repository?.audio(id)?.let { it.isFile && it.length() > 0 } == true }.getOrDefault(false)) {
+            controller.play(id)
+        }
+    }
     HistoryPresentation(false, true, onDismiss, recovery, controller, rememberHistoryUiState(),
         onRecordsChanged, draft, draftProblem, onDraftEdit, onDraftClear, initialRecordId = initialRecordId)
 }

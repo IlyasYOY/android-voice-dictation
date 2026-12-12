@@ -20,12 +20,14 @@ import io.github.ilyasyoy.voicedictation.ui.theme.VoiceDictationTheme
 /** Bubble recovery uses the same sheet and actions as the main screen; no editor is retained. */
 class SavedRecordingsActivity: ComponentActivity() {
     private var selectedRecord by mutableStateOf<String?>(null)
+    private var autoPlay by mutableStateOf(false)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(); DictationSessions.prepare(this)
         selectedRecord = selection(intent)
+        autoPlay = selectedRecord != null && intent.getBooleanExtra(EXTRA_PLAY, false)
         setContent { VoiceDictationTheme { Surface(Modifier.fillMaxSize()) {
-            RecordingHistorySheet(onDismiss = ::finish, initialRecordId = selectedRecord)
+            RecordingHistorySheet(onDismiss = ::finish, initialRecordId = selectedRecord, startPlayback = autoPlay)
         } } }
     }
 
@@ -33,18 +35,25 @@ class SavedRecordingsActivity: ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         selectedRecord = selection(intent)
+        autoPlay = selectedRecord != null && intent.getBooleanExtra(EXTRA_PLAY, false)
     }
 
     private fun selection(intent: Intent) = intent.data?.takeIf {
-        it.scheme == WIDGET_SCHEME && it.authority == "recording"
+        intent.action == WIDGET_HISTORY && it.scheme == WIDGET_SCHEME && it.authority == "recording"
     }?.lastPathSegment
     internal companion object {
+        private const val WIDGET_HISTORY = "io.github.ilyasyoy.voicedictation.widget.HISTORY"
+        private const val EXTRA_PLAY = "widget_play_recording"
         private const val WIDGET_SCHEME = "voice-dictation-widget"
+
+        fun widgetSelection(recordId: String, play: Boolean = false) = Intent()
+            .setData(Uri.Builder().scheme(WIDGET_SCHEME).authority("recording").appendPath(recordId).build())
+            .putExtra(EXTRA_PLAY, play)
 
         fun widgetIntent(context: Context, recordId: String? = null) =
             Intent(context, SavedRecordingsActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                action = "io.github.ilyasyoy.voicedictation.widget.HISTORY"
+                action = WIDGET_HISTORY
                 if (recordId != null) data = Uri.Builder().scheme(WIDGET_SCHEME).authority("recording")
                     .appendPath(recordId).build()
             }
