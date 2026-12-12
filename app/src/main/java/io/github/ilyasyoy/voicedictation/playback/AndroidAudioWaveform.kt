@@ -86,7 +86,7 @@ internal object AndroidAudioWaveform {
                 if (duration > 80 * frameUs) {
                     decoder = startDecoder(mime, format)
                     val fast = try {
-                        sampleAac(extractor, decoder, format, duration, deadline - 3_000L)
+                        sampleAac(extractor, decoder, format, duration, deadline)
                     } catch (e: CancellationException) { throw e }
                     catch (_: IllegalStateException) { null }
                     if (fast != null) return fast
@@ -242,11 +242,17 @@ internal object AndroidAudioWaveform {
         val info = MediaCodec.BufferInfo()
         var slot = 0
         var ended = false
+        var outputEncoding = AudioFormat.ENCODING_PCM_16BIT
+        var lastProgress = SystemClock.elapsedRealtime()
         while (!ended) {
             currentCoroutineContext().ensureActive()
-            if (SystemClock.elapsedRealtime() >= deadline) return null
-            val input = if (slot <= 80) codec.dequeueInputBuffer(0) else -1
-            if (input >= 0) {
+            val now = SystemClock.elapsedRealtime()
+            if (now >= deadline || now - lastProgress > 1_500L) return null
+            // Feed the available input buffers before waiting for output. Neither the
+            // extractor nor the codec needs to be queried for the same format per bar.
+            while (slot <= 80 && SystemClock.elapsedRealtime() < deadline) {
+                val input = codec.dequeueInputBuffer(0)
+                if (input < 0) break
                 if (slot < 80) {
                     if (slot % 2 == 0) {
                         val target = duration * (slot / 2) / 40
@@ -257,16 +263,19 @@ internal object AndroidAudioWaveform {
                     val size = extractor.readSampleData(buffer, 0)
                     if (size <= 0) return null
                     codec.queueInputBuffer(input, 0, size, slot * frameTime, 0)
-                    // Reuse the final valid frame for a window at the clip tail.
-                    if (extractor.sampleTime + frameTime < duration) extractor.advance()
-                    slot++
+                    // Only the second access unit is contiguous. The next pair seeks
+                    // independently. A premature EOF falls back to the original timeline.
+                    if (slot % 2 == 0 && !extractor.advance()) return null
                 } else {
                     codec.queueInputBuffer(input, 0, 0, slot * frameTime, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                    slot++
                 }
+                slot++
+                lastProgress = SystemClock.elapsedRealtime()
             }
-            val output = codec.dequeueOutputBuffer(info, 10_000)
+            val output = codec.dequeueOutputBuffer(info, 1_000)
+            if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) outputEncoding = encoding(codec.outputFormat)
             if (output >= 0) {
+                lastProgress = SystemClock.elapsedRealtime()
                 try {
                     if (info.size > 0) {
                         val outputSlot = ((info.presentationTimeUs + frameTime / 2) / frameTime).toInt()
@@ -274,7 +283,7 @@ internal object AndroidAudioWaveform {
                             val buffer = checkNotNull(codec.getOutputBuffer(output)).order(ByteOrder.LITTLE_ENDIAN)
                             buffer.position(info.offset); buffer.limit(info.offset + info.size)
                             val bucket = outputSlot / 2
-                            peaks[bucket] = peak(buffer, encoding(codec.getOutputFormat(output)))
+                            peaks[bucket] = peak(buffer, outputEncoding)
                             measured[bucket] = true
                         }
                     }
