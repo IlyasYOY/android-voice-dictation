@@ -13,6 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ilyasyoy.voicedictation.data.*
@@ -98,14 +99,17 @@ class RecordingHistoryRuntimeTest {
         }
         val selection = SavedRecordingsActivity.widgetSelection(selected, play = true)
         val intent = SavedRecordingsActivity.widgetIntent(context).apply { fillIn(selection, 0) }
-        ActivityScenario.launch<SavedRecordingsActivity>(intent).use {
+        assertTrue(repository.records().indexOfFirst { it.id == selected } >= 4)
+        ActivityScenario.launch<SavedRecordingsActivity>(intent).use { scenario ->
+            lateinit var model: HistoryViewModel
+            scenario.onActivity { model = ViewModelProvider(it)[HistoryViewModel::class.java] }
+            // Query the same state the row renders. A semantics query waits for Compose
+            // idleness while the progress indicator is animating, and can miss a short clip.
+            // position comes from MediaPlayer.currentPosition; a Play intent alone leaves it zero.
             compose.waitUntil(15_000) {
-                compose.onAllNodesWithContentDescription(
-                    context.getString(R.string.history_pause), substring = true
-                ).fetchSemanticsNodes().isNotEmpty()
+                val state = model.playback.state.value
+                state.id == selected && state.playing && state.position > 0
             }
-            compose.onNodeWithTag("history_play_$selected")
-                .assert(hasContentDescription(context.getString(R.string.history_pause), substring = true))
         }
     }
 

@@ -53,6 +53,23 @@ class AudioReactiveRecordingTest {
             } finally { runCatching { driver.close() }; target.delete() }
         }
     }
+    @Test fun gaplessM4aPreservesThePeakOnShortAndSparseDecodePaths() = runBlocking {
+        // Synthetic 16 kHz AAC-LC, 440 Hz carrier with a Gaussian pulse at 68% of
+        // the timeline. The M4A edit list carries encoder delay on the API 28 extractor.
+        for (seconds in listOf(2, 12)) {
+            val target = File.createTempFile("synthetic-pulse-", ".m4a", context.cacheDir)
+            try {
+                instrumentation.context.assets.open("peak-${seconds}s.m4a").use { source ->
+                    target.outputStream().use { source.copyTo(it) }
+                }
+                val peaks = checkNotNull(AndroidAudioWaveform.read(target)) { "No waveform for ${seconds}s M4A" }
+                assertEquals(40, peaks.size)
+                assertTrue("Peak in wrong region: $peaks", peaks.indexOf(peaks.max()) in 24..30)
+                assertTrue("Quiet regions lost: $peaks", peaks.take(8).all { it < .15f } && peaks.takeLast(4).all { it < .15f })
+            } finally { target.delete() }
+        }
+    }
+
     @Test fun actualMicrophoneStopRestartCancelAndRecoveryKeepHistoryOwnership() {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.RECORD_AUDIO)
         val store = AndroidRecordingStorage.repository(context)
