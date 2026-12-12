@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_history_card" android:orientation="vertical" android:padding="12dp">
+    android:background="@drawable/widget_history_card" android:orientation="vertical" android:paddingHorizontal="6dp" android:paddingVertical="12dp">
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:maxLines="1" android:ellipsize="end" android:text="@string/stats_title" android:textSize="16sp"
+        android:paddingHorizontal="6dp" android:maxLines="1" android:ellipsize="end" android:text="@string/stats_title" android:textSize="16sp"
         android:fontFamily="sans-serif-medium" android:textColor="@color/widget_history_text" />
 
     <GridLayout android:layout_width="match_parent" android:layout_height="match_parent"
         android:layout_marginTop="4dp" android:background="@drawable/widget_history_row"
         android:columnCount="3" android:rowCount="2" android:orientation="vertical"
-        android:paddingHorizontal="4dp" android:paddingVertical="2dp">
+        android:paddingHorizontal="2dp" android:paddingVertical="2dp">
         <TextView android:id="@+id/widget_saved" style="@style/WidgetStatsValue" />
         <TextView style="@style/WidgetStatsLabel" android:text="@string/widget_recordings_count" />
 
