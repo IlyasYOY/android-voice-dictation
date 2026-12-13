@@ -123,6 +123,27 @@ class MonorepoTest(unittest.TestCase):
         line = self.git('rev-list', '--first-parent', '--reverse', 'HEAD').splitlines()
         return controller.release_history(self.state, line)
 
+    def test_assembly_exposes_real_detached_head_and_cleans_up_on_failure(self):
+        helper = ROOT / 'release/assemble-android.sh'
+        android = self.root/'android'
+        android.mkdir()
+        (android/'gradlew').write_text(
+            'set -eu\n'
+            'test "$(cat .git/HEAD)" = "$(cat ../.git/HEAD)"\n'
+            'test "$2" = :app:assembleRelease\n'
+            'exit "$3"\n')
+        def assemble(status):
+            return subprocess.run(['bash', str(helper), str(status)], cwd=self.root,
+                                  capture_output=True).returncode
+        self.assertNotEqual(0, assemble(0))  # Symbolic HEAD
+        self.git('checkout', '-q', '--detach', self.anchor)
+        for status in (0, 17):
+            self.assertEqual(status, assemble(status))
+            self.assertFalse(os.path.lexists(android/'.git'))
+        (android/'.git').write_text('keep')
+        self.assertNotEqual(0, assemble(0))
+        self.assertEqual('keep', (android/'.git').read_text())
+
     def test_idle_wake_does_not_consume_a_version_or_write_ledger(self):
         self.change('macos/Package.swift')
         self.change('docs/new.md', 'android/README.md', '.github/workflows/macos.yml')

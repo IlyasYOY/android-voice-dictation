@@ -18,11 +18,11 @@ The legacy certificate preserves current sideload compatibility, but it is not a
 
 ## Build in a trusted clean checkout
 
-Use the wrapper and existing approved SDK/JDK; no license acceptance or package installation is performed by these commands. Python 3 is required for the verifier and its offline unit tests.
+Use a disposable full clone checked out with `git checkout --detach <reviewed-sha>`. The release helper briefly links the Git directory under the Android build root so the Android plugin reads the original HEAD. Run no concurrent Git operations in that directory. Use the wrapper and existing approved SDK/JDK; no license acceptance or package installation is performed by these commands. Python 3 is required for the verifier and its offline unit tests.
 
 ```sh
 bash scripts/check.sh
-./gradlew --no-daemon :app:assembleRelease
+(cd .. && bash release/assemble-android.sh)
 ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath
 ```
 

@@ -20,7 +20,7 @@ plutil -lint "$app/Contents/Info.plist"
 test -s "$app/Contents/Resources/AppIcon.icns"
 test -s "$app/Contents/Resources/Licenses/FluidAudio-LICENSE"
 test -d "$app/Contents/Resources/FluidAudio_FluidAudio.bundle"
-lipo -verify_arch arm64 "$app/Contents/MacOS/VoiceDictation"
+lipo "$app/Contents/MacOS/VoiceDictation" -verify_arch arm64
 "$app/Contents/MacOS/VoiceDictation" --self-test
 mv "$zip" .build/
 shasum -a 256 .build/Voice-Dictation-macOS-arm64.zip

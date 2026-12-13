@@ -10,6 +10,8 @@ The release controller accepts `IlyasYOY/android-voice-dictation` and `IlyasYOY/
 
 After the ledger cursor, compare each first-parent commit on main with its first parent, including merges. Android sources, Gradle and build scripts, the APK release workflow and release code trigger a stable patch release. The migration itself qualifies. A Mac-only change, general documentation, Android README or ordinary CI change does not. Mixed commits qualify once. Both sides of a file move count. Legacy Android paths and the old build layout remain supported for pre-migration sources.
 
+AGP 8.11 expects Git metadata at the Gradle root. In the disposable detached source checkout the release helper temporarily links `android/.git` to the actual Git directory for assembly. Both CI and release validation compare the embedded revision to the expected source SHA.
+
 The cursor is always the last **published** source. Skipped commits allocate no version, signing operation or ledger write. They cannot hide a missing anchor or cursor. Planning, pre-publication checks, restore and continuation use the same path policy. A failed Android build stays at the front of the queue. Restore uses the last published Android source even when main has since received Mac-only changes.
 
 Source SHA and controller SHA are pinned independently. Commit messages do not choose versions. Ordinary source `versionName`/`versionCode` remain local-build defaults; a trusted Gradle init overlay injects the ledger allocation and disables Gradle signing for the release build. Distribution license assets are explicitly overlaid from the trusted controller revision, including for compatible older PRs.

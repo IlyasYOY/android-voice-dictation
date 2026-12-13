@@ -120,7 +120,7 @@ jobs:
           # explicit trusted license overlay, not an assertion of reproducibility.
           mkdir -p app/src/main/assets/licenses
           cp "$controller"/android/app/src/main/assets/licenses/* app/src/main/assets/licenses/
-          bash gradlew --no-daemon -I "$controller/release/version.init.gradle" :app:assembleRelease -Pkotlin.compiler.execution.strategy=in-process
+          (cd "$GITHUB_WORKSPACE/source" && bash "$controller/release/assemble-android.sh" -I "$controller/release/version.init.gradle" -Pkotlin.compiler.execution.strategy=in-process)
           cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/app-release-unsigned.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
