@@ -17,7 +17,10 @@ jobs:
   check:
     name: Build, lint and unit tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: android
     steps:
       - name: Check out source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -36,21 +39,30 @@ jobs:
         run: ./scripts/doctor.sh
       - name: Build, lint, JVM tests and compile UI tests
         run: ./scripts/check.sh
+      - name: Verify unsigned APK source revision and notices
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease
+          python3 - <<'PY'
+          import runpy
+          import os
+          verify = runpy.run_path("scripts/verify-release.py")
+          verify["metadata"]("app/build/outputs/apk/release/app-release-unsigned.apk", os.environ["GITHUB_SHA"])
+          PY
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: android-reports
           path: |
-            app/build/reports/
-            app/build/test-results/
-            fixture/build/reports/
+            android/app/build/reports/
+            android/app/build/test-results/
+            android/fixture/build/reports/
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload debug APK
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: app-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7

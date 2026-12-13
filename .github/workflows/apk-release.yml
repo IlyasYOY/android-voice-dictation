@@ -111,18 +111,21 @@ jobs:
       - name: Build exact source without secrets, environment, write token or shared cache
         working-directory: source
         run: |
+          controller="$GITHUB_WORKSPACE/controller"
+          if [[ -f android/gradlew ]]; then cd android; fi
           export GRADLE_USER_HOME="$RUNNER_TEMP/isolated-gradle"
           echo '81a82aaea5abcc8ff68b3dfcb58b3c3c429378efd98e7433460610fecd7ae45f  gradle/wrapper/gradle-wrapper.jar' | sha256sum --check --strict
           bash scripts/check.sh -Pkotlin.compiler.execution.strategy=in-process
           # Older compatible PRs need the same distribution notices. This is an
           # explicit trusted license overlay, not an assertion of reproducibility.
           mkdir -p app/src/main/assets/licenses
-          cp ../controller/app/src/main/assets/licenses/* app/src/main/assets/licenses/
-          bash gradlew --no-daemon -I ../controller/release/version.init.gradle :app:assembleRelease -Pkotlin.compiler.execution.strategy=in-process
+          cp "$controller"/android/app/src/main/assets/licenses/* app/src/main/assets/licenses/
+          bash gradlew --no-daemon -I "$controller/release/version.init.gradle" :app:assembleRelease -Pkotlin.compiler.execution.strategy=in-process
+          cp app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/app-release-unsigned.apk"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: unsigned-${{ github.run_id }}-${{ github.run_attempt }}
-          path: source/app/build/outputs/apk/release/app-release-unsigned.apk
+          path: ${{ runner.temp }}/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 1
 

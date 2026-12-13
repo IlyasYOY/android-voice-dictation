@@ -1,4 +1,12 @@
-# Record architecture
+# Voice Dictation architecture
+
+The clients share the product and test inputs. Each owns its capture, persistence and insertion code. There is no cross-device synchronization. Android runs from `android/`. The Kotlin audio analyzer and geometry serve as the reference for the Swift comparison in `macos/check-geometry.sh`.
+
+## macOS
+
+The [Swift client](../macos/README.md) combines AppKit window and shortcut handling with SwiftUI panels. Local capture writes M4A and a temporary PCM recovery file. History also stores interrupted work. Recognition chooses FluidAudio on Apple Silicon or the configured OpenAI client. Cloud editing runs after durable transcription. The captured editor is revalidated once the result is ready. Temporary paste and direct Accessibility insertion share the single-attempt policy. See [compatibility](../macos/PARITY.md).
+
+## Android
 
 `DictationSession` owns local recording, one explicit Stop upload, manual retry, timer/cancel/close, encrypted-key state and durable draft checkpoints. It has no mode, PCM source, realtime events or WebSocket port. Its generation token prevents late uploads/safety callbacks from affecting a new owner. Record starts before key loading/network readiness; Stop waits for an existing local key operation without opening another request. Retained failures require an explicit retry.
 

@@ -95,7 +95,7 @@ def main():
     current_head, current = api.load()
     require(current == state and current_head == head, 'Ledger changed during publication; draft retained for recovery')
     record['ready'] = True
-    body = ('Android Voice Dictation by IlyasYOY.\n\n'
+    body = ('Voice Dictation for Android by IlyasYOY.\n\n'
             'Signed APK, verification metadata and checksums. A new signing identity requires reinstalling the legacy app. '
             'Uninstall deletes local recordings, history, vocabulary, settings and the stored API key. '
             'Only text from individual history items can be copied separately; audio/vocabulary/settings have no export/import. '

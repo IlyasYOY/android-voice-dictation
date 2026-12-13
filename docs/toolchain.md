@@ -1,4 +1,12 @@
-# Pinned toolchain
+# Toolchains
+
+## macOS
+
+Build from the repository root with Git, Swift 6.2+ and the macOS SDK on Apple Silicon. The CI runner is macos-26 with JDK 17 and kotlinc. The [Mac guide](../macos/README.md) documents the pinned FluidAudio revision and ASR-only manifest patch.
+
+## Android
+
+Paths below are relative to `android/` unless they start with `docs/`.
 
 Verified against primary documentation on 2026-10-30. This is a conservative compatible baseline, **not** a claim to use the newest releases.
 

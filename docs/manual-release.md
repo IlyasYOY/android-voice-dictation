@@ -1,6 +1,6 @@
 # Manual release preparation
 
-The [signed release worker](signed-releases.md) is now prepared but disabled until owner configuration and separate acceptance; no signing secret/environment, tag or published Release is created by preparing it. Draft PR #17 is not a release dependency. Prepare a candidate privately, then rebuild/verify the final accepted merged revision before deliberately publishing it. A successful build does not resolve the separate publication audit.
+The [protected worker](signed-releases.md) handles Android distribution. The following instructions cover manual verification and separately approved recovery work. Run build commands inside `android/`. Do not replace the active key or reset the version ledger.
 
 ## Legacy update identity
 

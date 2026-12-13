@@ -18,3 +18,9 @@ Before each release, inspect the resolved `releaseRuntimeClasspath` and relevant
 
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.3), Apache-2.0, provides the native runtime and uses [ONNX Runtime](https://github.com/microsoft/onnxruntime), MIT.
 - [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), by Moondream, adapted from [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), CC BY 4.0. The [pinned Android download](https://huggingface.co/Alexqwqw/parakeet-ultra-sherpa-onnx-int8/tree/3e585661a664da28ff5d9293c5baaca22f930b8e) is an ONNX INT8 conversion by Alexqwqw under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Model weights are downloaded separately and are not bundled in the APK.
+
+## macOS
+
+The Apple Silicon build uses [FluidAudio 0.17.3](https://github.com/FluidInference/FluidAudio/tree/a6b826ce9a09028fc685a4b32a8927ec920c3188) under Apache-2.0. The ASR build patches its package manifest to omit the optional NeMo text processing binary. The library source is unchanged. The packaged app carries the project license, FluidAudio license and upstream third-party notices under Contents/Resources/Licenses. Upstream notices also cover optional components.
+
+The Core ML versions of Parakeet Ultra and the optional Parakeet CTC vocabulary model download separately through FluidAudio. No model weights or test recordings ship in the ZIP. See the [FluidAudio model catalogue](https://github.com/FluidInference/FluidAudio/tree/v0.17.3) and each model card for applicable terms.

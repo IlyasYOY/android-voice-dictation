@@ -1,0 +1,231 @@
+import AppKit
+import Carbon
+import ApplicationServices
+
+// The desktop fixture writes its PID to a new, per-run folder. Only that
+// application's own windows and its isolated preferences may be inspected.
+let folder = URL(fileURLWithPath:CommandLine.arguments[1])
+let bundle = URL(fileURLWithPath:CommandLine.arguments[2]).resolvingSymlinksInPath()
+func fail(_ reason:String) -> Never { print("FAIL",reason); exit(1) }
+func waitFor(_ reason:String,steps:Int = 50,_ condition:()->Bool) {
+    for _ in 0..<steps {
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        if condition() { return }
+    }
+    fail(reason)
+}
+let ready = folder.appendingPathComponent("ready")
+waitFor("No fixture") { FileManager.default.fileExists(atPath:ready.path) }
+guard let id = UUID(uuidString:folder.lastPathComponent),
+      let pid = Int32(try String(contentsOf:ready,encoding:.utf8)),pid > 0,
+      let app = NSRunningApplication(processIdentifier:pid),
+      app.bundleIdentifier == "io.github.ilyasyoy.voicedictation.mac",
+      app.bundleURL?.resolvingSymlinksInPath().path == bundle.path,
+      app.activationPolicy == .regular,AXIsProcessTrusted(), CGPreflightPostEventAccess()
+else { fail("Test app or driver unavailable") }
+let root = AXUIElementCreateApplication(pid)
+func attr(_ item:AXUIElement,_ name:String) -> AnyObject? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(item,name as CFString,&value) == .success else { return nil }
+    return value
+}
+func elements(_ item:AXUIElement, _ depth:Int = 0) -> [AXUIElement] {
+    guard depth < 14 else {return []}
+    return [item] + ((attr(item,kAXChildrenAttribute) as? [AXUIElement]) ?? []).flatMap { elements($0,depth+1) }
+}
+func windows() -> [AXUIElement] { (attr(root,kAXWindowsAttribute) as? [AXUIElement]) ?? [] }
+func has(_ title:String) -> Bool { windows().contains {attr($0,kAXTitleAttribute) as? String == title} }
+func button(_ title:String) -> AXUIElement? {
+    for window in windows() {
+        for el in elements(window) where attr(el,kAXRoleAttribute) as? String == kAXButtonRole {
+            if [kAXTitleAttribute,kAXDescriptionAttribute].contains(where:{attr(el,$0) as? String == title}) { return el }
+        }
+    }
+    return nil
+}
+func front() -> Bool { !app.isTerminated && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+func command(_ code:Int) {
+    guard front() else { fail("Fixture lost focus") }
+    for down in [true,false] {
+        let event = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(code),keyDown:down)!
+        event.flags = [.maskCommand]
+        event.postToPid(pid)
+    }
+}
+waitFor("Home window") { front() && has("Voice Dictation") }
+func frame(_ w: AXUIElement) -> CGRect? {
+    guard let pos = attr(w,kAXPositionAttribute), let size = attr(w,kAXSizeAttribute),
+          CFGetTypeID(pos) == AXValueGetTypeID(),CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero
+    var dimensions = CGSize.zero
+    guard AXValueGetValue(pos as! AXValue,.cgPoint,&point),
+          AXValueGetValue(size as! AXValue,.cgSize,&dimensions) else {return nil}
+    return CGRect(origin:point,size:dimensions)
+}
+func press(_ button:AXUIElement?) {
+    guard let button,front(), AXUIElementPerformAction(button,kAXPressAction as CFString) == .success else { fail("Press control") }
+}
+func panel(_ width:CGFloat) -> AXUIElement? {
+    windows().first { w in
+        guard let bounds = frame(w) else { return false }
+        return abs(bounds.width-width)<1 && abs(bounds.height-68)<1
+    }
+}
+if ["--quick","--quick-mouse"].contains(CommandLine.arguments.last ?? "") {
+    func marker(_ name:String) -> Bool { FileManager.default.fileExists(atPath:folder.appendingPathComponent(name).path) }
+    func control(_ id:String) -> AXUIElement? {
+        for w in windows() {
+            if id != "show-quick-panel" && frame(w)?.width != 328 { continue }
+            if let el = elements(w).first(where:{attr($0,kAXIdentifierAttribute) as? String == id}) { return el }
+        }
+        return nil
+    }
+    func click(_ id:String) {
+        waitFor("Enabled "+id) { control(id).flatMap { attr($0,kAXEnabledAttribute) as? Bool } == true }
+        press(control(id))
+        print("PASS press",id)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.7))
+    }
+    let testMouse = CommandLine.arguments.last == "--quick-mouse"
+    if testMouse { command(kVK_ANSI_Comma) }
+    click("show-quick-panel")
+    if testMouse {
+        func logoClick() {
+            guard front(), let extras = attr(root,"AXExtrasMenuBar"), CFGetTypeID(extras) == AXUIElementGetTypeID(),
+                  let logo = elements(extras as! AXUIElement).first(where:{attr($0,kAXRoleAttribute) as? String == "AXMenuBarItem"}),
+                  let rect = frame(logo),rect.width > 0, rect.height > 0 else { fail("Test logo unavailable") }
+            let point = CGPoint(x:rect.midX,y:rect.midY)
+            waitFor("Pointer does not hit test logo",steps:12) {
+                var hit:AXUIElement?
+                let result = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(),Float(point.x),Float(point.y),&hit)
+                guard front(),result == .success,let hit else {return false}
+                return CFEqual(hit,logo)
+            }
+            for type in [CGEventType.leftMouseDown,.leftMouseUp] {
+                guard let event = CGEvent(mouseEventSource:nil,mouseType:type,mouseCursorPosition:point,mouseButton:.left)
+                else {fail("Mouse event")}
+                event.setIntegerValueField(.mouseEventClickState,value:1)
+                event.post(tap:.cghidEventTap)
+                RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+            }
+            RunLoop.current.run(until:Date().addingTimeInterval(0.32))
+        }
+        for i in 1...4 {
+            logoClick()
+            let opened = control("quick-record") != nil
+            print("Mouse click",i,"open",opened)
+            guard opened == (i % 2 == 1) else { fail("Repeated click reopened panel") }
+            if opened, let panel = windows().first(where:{frame($0)?.width == 328}) {
+                let settings = elements(panel).filter { el in
+                    attr(el,kAXRoleAttribute) as? String == kAXButtonRole &&
+                    [kAXTitleAttribute,kAXDescriptionAttribute].contains { (attr(el,$0) as? String)?.contains("Настройки") == true }
+                }
+                print("Settings buttons",settings.count)
+                if settings.count != 1 {fail("Settings must have one entry")}
+            }
+        }
+        command(kVK_ANSI_Q)
+        waitFor("Termination") {app.isTerminated}
+        print("PASS mouse toggle and single Settings entry")
+        exit(0)
+    }
+    if let extras = attr(root,"AXExtrasMenuBar"), CFGetTypeID(extras) == AXUIElementGetTypeID(),
+       let item = elements(extras as! AXUIElement).first(where:{attr($0,kAXRoleAttribute) as? String == "AXMenuBarItem"}),
+       AXUIElementPerformAction(item,kAXPressAction as CFString) == .success {
+        print("PASS status AXPress")
+    } else {
+        try Data().write(to:folder.appendingPathComponent("open"))
+        print("Using status button performClick")
+    }
+    waitFor("Panel",steps:80) { marker("started") }
+    for id in ["edit-enabled","edit-decide","edit-fast"] { click(id) }
+    for model in ["gpt-4.1-mini","gpt-6-luna"] {
+        guard let picker = control("edit-model") else {fail("No model picker")}
+        press(picker)
+        waitFor("Model list") {
+            elements(picker).contains { attr($0,kAXTitleAttribute) as? String == model }
+        }
+        press(elements(picker).first {attr($0,kAXTitleAttribute) as? String == model})
+        waitFor("Model selection") { control("edit-model").flatMap{attr($0,kAXValueAttribute) as? String} == model }
+        print("PASS model",model)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.55))
+    }
+    for id in ["quick-offline","quick-pin","quick-record"] { click(id) }
+    guard let toggle = control("quick-offline"),attr(toggle,kAXEnabledAttribute) as? Bool == false else {fail("Offline must be locked")}
+    click("quick-cancel")
+    click("quick-record")
+    RunLoop.current.run(until:Date().addingTimeInterval(1))
+    click("quick-record")
+    waitFor("Result",steps:450) {marker("done")}
+    print("PASS quick actions")
+    exit(0)
+}
+if CommandLine.arguments.last == "--panel" {
+    guard let screen = NSScreen.screens.first(where:{$0.frame.contains(NSEvent.mouseLocation)}),
+          let origin = NSScreen.screens.first?.frame.maxY else {fail("No current screen")}
+    let safe = screen.visibleFrame
+    guard panel(68) == nil else {fail("Unexpected idle panel")}
+    press(button("Начать диктовку"))
+    waitFor("Start button did not record") { FileManager.default.fileExists(atPath:folder.appendingPathComponent("recording").path) }
+    waitFor("Panel missing") { panel(68) != nil }
+    guard let bar = panel(68),let rect = frame(bar) else {fail("Recording bar")}
+    guard abs(rect.midX-safe.midX) < 2,abs(origin-rect.maxY-safe.minY-20) < 2,
+          attr(bar,kAXFocusedAttribute) as? Bool != true,
+          let main = windows().first(where:{attr($0,kAXTitleAttribute) as? String == "Voice Dictation"}),
+          attr(main,kAXFocusedAttribute) as? Bool == true else {fail("Panel stole focus or misplaced")}
+    print("PASS main button, centered 68x68 panel 20pt above visible edge, focus stayed in home")
+    let stop = elements(bar).first { el in
+        attr(el,kAXRoleAttribute) as? String == kAXButtonRole &&
+        [kAXDescriptionAttribute,kAXTitleAttribute].contains(where:{attr(el,$0) as? String == "Остановить и распознать"})
+    }
+    press(stop)
+    waitFor("Stop via panel",steps:400) {FileManager.default.fileExists(atPath:folder.appendingPathComponent("closed").path)}
+    command(kVK_ANSI_0)
+    waitFor("Menu restore") {FileManager.default.fileExists(atPath:folder.appendingPathComponent("reopened").path)}
+    print("PASS panel stop, local Parakeet result, command reopen")
+    exit(0)
+}
+let homeLabels = ["Начать диктовку","Настройки","Статистика"]
+let found = homeLabels.filter {button($0) != nil}
+print("Exposed button labels",found)
+guard let home = windows().first(where:{attr($0,kAXTitleAttribute) as? String == "Voice Dictation"}) else {fail("Home")}
+func inlinePage(_ name:String) -> Bool {
+    let visible = windows()
+    guard visible.count == 1,CFEqual(visible[0],home),button("Назад") != nil,button("Начать диктовку") != nil else { return false }
+    return elements(home).contains { el in
+        let role = attr(el,kAXRoleAttribute) as? String
+        return (role == "AXHeading" || role == kAXStaticTextRole) &&
+            [kAXDescriptionAttribute,kAXValueAttribute].contains { attr(el,$0) as? String == name }
+    }
+}
+press(button("Статистика"))
+waitFor("Inline statistics") { inlinePage("Статистика") }
+press(button("Настройки"))
+waitFor("Inline settings") { inlinePage("Настройки") }
+let switchToToggle = "Переключить на нажатие"
+let switchToHold = "Переключить на удержание"
+waitFor("Switch to toggle available") { button(switchToToggle) != nil }
+press(button(switchToToggle))
+waitFor("Toggle selected") { button(switchToHold) != nil }
+press(button(switchToHold))
+waitFor("Hold selected") { button(switchToToggle) != nil }
+print("PASS switch the same shortcut to toggle and back from Settings")
+press(button("Назад"))
+waitFor("Button back") { button("Назад") == nil && button("Настройки") != nil }
+command(kVK_ANSI_Comma)
+waitFor("Settings via Command-Comma") { inlinePage("Настройки") }
+command(kVK_ANSI_LeftBracket)
+waitFor("Command-[ back") { button("Назад") == nil && button("Статистика") != nil }
+print("PASS one main window, statistics, settings, Back, Command-Comma, Command-[")
+command(kVK_ANSI_W)
+waitFor("Close main window") { !has("Voice Dictation") && !app.isTerminated }
+print("PASS Command-W")
+command(kVK_ANSI_0)
+waitFor("Restore main window") { has("Voice Dictation") }
+print("PASS Command-0")
+command(kVK_ANSI_Q)
+waitFor("Quit") { app.isTerminated }
+UserDefaults.standard.removePersistentDomain(forName:"io.github.ilyasyoy.voicedictation.check."+id.uuidString)
+print("PASS Command-Q")
+guard found.count == homeLabels.count else {fail("Incomplete home labels")}
+print("PASS accessibility names of home controls")

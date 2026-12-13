@@ -4,12 +4,14 @@ The maintainer/developer is **[IlyasYOY](https://github.com/IlyasYOY)**, as alre
 
 The owner deliberately chose a **new local release key**, replacing the old Android Debug identity for future distribution. The new key cannot update the old installation through this pipeline; no signing lineage/key rotation is configured. **Uninstalling deletes local recordings, history, vocabulary, settings and the stored API key.** The current app has no audio export or vocabulary/settings export/import. Original and processed text can be copied separately from individual history items into another app before uninstalling; this does not preserve the recordings or restore history/settings. The diagnostic ZIP is not a data backup. If you need to retain these local data, do not uninstall. Do not assume Android backup will restore them. This change adds no migration/export functionality. Future APKs must keep the same new key and increase `versionCode`.
 
-## Create locally
+## Initial setup only
 
-Use a trusted private Mac session, not a shared terminal, screen recording, cloud-synced directory or CI runner. Install a full JDK 17/21 from an official JDK distributor if needed; the script installs nothing. Verify `java -version` and `keytool -help` yourself. Download/review [the script](../scripts/create-signing-key.sh) from the reviewed commit, or use the reviewed checkout, then run it with Bash (macOS system Bash 3.2 is supported):
+The active APK pipeline already has a signing identity. Do not run these provisioning steps during an update or repository rename.
+
+Use a trusted private Mac session, not a shared terminal, screen recording, cloud-synced directory or CI runner. Install a full JDK 17/21 from an official JDK distributor if needed; the script installs nothing. Verify `java -version` and `keytool -help` yourself. Download/review [the script](../android/scripts/create-signing-key.sh) from the reviewed commit, or use the reviewed checkout, then run it with Bash (macOS system Bash 3.2 is supported):
 
 ```bash
-bash scripts/create-signing-key.sh
+bash android/scripts/create-signing-key.sh
 ```
 
 It asks for confirmation, GitHub nickname (default `IlyasYOY`), optional organization/country, a **new absolute local directory outside Git**, and a password twice. Choose a unique random password of at least 16 characters in your password manager. Input is hidden. Passwords are not printed, placed in command arguments or written to password/config/log files. JDK processes receive a short-lived environment reference; a compromised Mac/root can still inspect process memory/environment. The script cannot make an infected/shared machine safe or detect every cloud-synced folder. Do not source it or run it under a recording/debugger.
@@ -38,13 +40,13 @@ set -o pipefail
 KEY_DIRECTORY="$HOME/VoiceDictationSigning" # adjust to your chosen private directory
 for SIGNING_ENVIRONMENT in apk-stable-signing apk-pr-signing; do
   base64 < "$KEY_DIRECTORY/release.p12" | tr -d '\r\n' | \
-    gh secret set APK_SIGNING_KEYSTORE_BASE64 --repo IlyasYOY/android-voice-dictation --env "$SIGNING_ENVIRONMENT"
+    gh secret set APK_SIGNING_KEYSTORE_BASE64 --repo IlyasYOY/voice-dictation --env "$SIGNING_ENVIRONMENT"
 done
 read -r -s -p 'Existing local keystore password: ' VD_GH_SIGNING_PASSWORD
 printf '\n'
 for SIGNING_ENVIRONMENT in apk-stable-signing apk-pr-signing; do
-  printf '%s' "$VD_GH_SIGNING_PASSWORD" | gh secret set APK_SIGNING_STORE_PASSWORD --repo IlyasYOY/android-voice-dictation --env "$SIGNING_ENVIRONMENT"
-  printf '%s' "$VD_GH_SIGNING_PASSWORD" | gh secret set APK_SIGNING_KEY_PASSWORD --repo IlyasYOY/android-voice-dictation --env "$SIGNING_ENVIRONMENT"
+  printf '%s' "$VD_GH_SIGNING_PASSWORD" | gh secret set APK_SIGNING_STORE_PASSWORD --repo IlyasYOY/voice-dictation --env "$SIGNING_ENVIRONMENT"
+  printf '%s' "$VD_GH_SIGNING_PASSWORD" | gh secret set APK_SIGNING_KEY_PASSWORD --repo IlyasYOY/voice-dictation --env "$SIGNING_ENVIRONMENT"
 done
 unset VD_GH_SIGNING_PASSWORD KEY_DIRECTORY SIGNING_ENVIRONMENT
 ```

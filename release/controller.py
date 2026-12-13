@@ -10,13 +10,33 @@ from github_api import API
 from model import authorize, backlog, cert, check_attempt, complete, initialize, require, reserve, sha
 
 ROOT = Path(__file__).resolve().parents[1]
-TRUSTED = ['release', '.github/workflows/apk-release.yml', 'scripts/verify-release.py', 'app/src/main/assets/licenses']
+TRUSTED = ['release', '.github/workflows/apk-release.yml', 'android/scripts/verify-release.py',
+           'android/app/src/main/assets/licenses']
+# Check both sides of moves and support pre-migration sources in a pending queue.
+APK_PATHS = ('android/', 'release/', '.github/workflows/apk-release.yml',
+             'app/', 'fixture/', 'gradle/', 'scripts/', 'gradlew', 'gradlew.bat',
+             'gradle.properties', 'build.gradle.kts', 'settings.gradle.kts',
+             ':(exclude)android/README.md', ':(exclude)android/docs/',
+             ':(exclude)android/AGENTS.md', ':(exclude,glob)release/**/*.md')
 
 
 def git(*args):
     result = subprocess.run(['git', '-C', str(ROOT), *args], capture_output=True, text=True, timeout=120)
     require(result.returncode == 0, 'Trusted source/history lookup failed')
     return result.stdout.strip()
+
+
+def release_history(state, history):
+    # Validate the unfiltered first-parent line before inspecting any paths.
+    # Cursor remains the last published SHA, including when restoring after
+    # a series of documentation-only commits. No new ledger schema or writes.
+    waiting = backlog(state, history)
+    published = history[:len(history) - len(waiting)]
+    for revision in waiting:
+        revision = sha(revision)
+        if git('diff', '--name-only', '--no-renames', revision + '^1', revision, '--', *APK_PATHS):
+            return published + [revision]  # The worker handles one source per run.
+    return published
 
 
 def fingerprint(revision):
@@ -38,7 +58,8 @@ def guard(api, item=None):
         require(state is not None and item in state['allocations'] and item['code'] == state['next_code'] - 1,
                 'Allocation is no longer current')
         if mode == 'reconcile':
-            waiting = backlog(state, git('rev-list', '--first-parent', '--reverse', current).splitlines())
+            history = git('rev-list', '--first-parent', '--reverse', current).splitlines()
+            waiting = backlog(state, release_history(state, history))
             require(waiting and waiting[0] == item['source'], 'Planned source is no longer the next mainline commit')
     return current
 
@@ -59,7 +80,7 @@ def main():
         _, state = api.load()
         require(state is not None, 'Release ledger missing')
         history = git('rev-list', '--first-parent', '--reverse', current).splitlines()
-        if backlog(state, history):
+        if backlog(state, release_history(state, history)):
             api.call('/actions/workflows/apk-release.yml/dispatches', 'POST', dict(ref='main', inputs=dict(operation='reconcile')))
         return
     if action == 'plan':
@@ -96,7 +117,7 @@ def main():
             require(info['state'] == 'open' and info['base']['ref'] == 'main'
                     and info['base']['repo']['full_name'] == os.environ['GITHUB_REPOSITORY'], 'PR must be open and target canonical main')
             source = sha(info['head']['sha'])
-        state, item = reserve(state, history, mode, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'], os.environ['VD_CONTROLLER'], pr, source)
+        state, item = reserve(state, release_history(state, history), mode, os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT'], os.environ['VD_CONTROLLER'], pr, source)
         if item:
             api.save(head, state)
             with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:

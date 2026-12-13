@@ -1,5 +1,5 @@
 {
-  "description": "Android voice dictation with local recording, OpenAI transcription, optional text editing, and a floating keyboard control.",
+  "description": "Native voice dictation for Android and macOS with offline speech recognition, OpenAI transcription, optional text editing, and system-wide text insertion.",
   "topics": [
     "android",
     "kotlin",
@@ -7,6 +7,35 @@
     "dictation",
     "speech-to-text",
     "openai",
-    "accessibility"
-  ]
+    "accessibility",
+    "vibe-coding",
+    "macos",
+    "swift",
+    "swiftui",
+    "coreml",
+    "parakeet",
+    "offline-speech-recognition"
+  ],
+  "labels": {
+    "android": {
+      "description": "Android client",
+      "color": "3DDC84"
+    },
+    "macos": {
+      "description": "macOS client",
+      "color": "007AFF"
+    },
+    "shared": {
+      "description": "Shared features and behavior",
+      "color": "8250DF"
+    },
+    "ci": {
+      "description": "Builds, checks and releases",
+      "color": "0969DA"
+    },
+    "parity": {
+      "description": "Differences between Android and macOS",
+      "color": "D4A72C"
+    }
+  }
 }

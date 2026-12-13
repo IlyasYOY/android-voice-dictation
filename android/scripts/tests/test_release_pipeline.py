@@ -5,12 +5,13 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT/'release'))
 import model
 import fetch_artifact
@@ -90,6 +91,87 @@ class LedgerTest(unittest.TestCase):
             with self.assertRaises(ValueError): model.version(value)
 
 
+class MonorepoTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        root = patch.object(controller, 'ROOT', self.root)
+        root.start()
+        self.addCleanup(root.stop)
+        self.git('init', '-q', '--object-format=sha1')
+        self.anchor = self.change('README.md')
+        self.state = model.initialize(self.anchor, '0.19.26', 80, CERT)
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ['git', '-c', 'user.name=Fixture', '-c', 'user.email=test@example.invalid',
+             '-c', 'commit.gpgSign=false', '-c', 'core.hooksPath=/dev/null', *args],
+            cwd=self.root, text=True).strip()
+
+    def change(self, *paths):
+        for name in paths:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open('a') as f:
+                f.write('fixture\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'synthetic change')
+        return self.git('rev-parse', 'HEAD')
+
+    def history(self):
+        line = self.git('rev-list', '--first-parent', '--reverse', 'HEAD').splitlines()
+        return controller.release_history(self.state, line)
+
+    def test_idle_wake_does_not_consume_a_version_or_write_ledger(self):
+        self.change('macos/Package.swift')
+        self.change('docs/new.md', 'android/README.md', '.github/workflows/macos.yml')
+        self.change('README.md', 'release/notes.md')
+        state, item = model.reserve(self.state, self.history(), 'reconcile', '1', '1', D)
+        self.assertIsNone(item)
+        self.assertEqual(self.state, state)
+        with patch.object(controller, 'API') as api, patch.object(controller, 'guard', return_value=self.git('rev-parse', 'HEAD')), patch.object(sys, 'argv', ['controller', 'wake']):
+            api.return_value.load.return_value = (A, self.state)
+            controller.main()
+            api.return_value.call.assert_not_called()
+            api.return_value.save.assert_not_called()
+
+    def test_mixed_queue_retry_restore_and_release_tools(self):
+        self.change('macos/File.swift')
+        first = self.change('android/app/File.kt', 'macos/File.swift')
+        self.change('docs/a.md')
+        second = self.change('.github/workflows/apk-release.yml')
+        third = self.change('release/controller.py')
+        self.change('macos/README.md')
+        for run, source in enumerate([first, first, second, third], 1):
+            self.state, item = model.reserve(self.state, self.history(), 'reconcile', str(run), '1', D)
+            self.assertEqual((source, 80 + run), (item['source'], item['code']))
+            if run != 1:  # First build was interrupted.
+                self.state = model.complete(self.state, item, {})
+        self.assertEqual('0.19.29', self.state['version'])
+        _, item = model.reserve(self.state, self.history(), 'restore-main', '5', '1', D)
+        self.assertEqual(third, item['source'])
+
+    def test_first_parent_merge_and_move_out_of_android(self):
+        self.git('checkout', '-qb', 'side')
+        self.change('android/app/Source.kt')
+        self.git('checkout', '-q', '-')
+        self.change('macos/Package.swift')
+        self.git('merge', '--no-ff', '-q', '-m', 'fixture merge', 'side')
+        merge = self.git('rev-parse', 'HEAD')
+        self.assertEqual([self.anchor, merge], self.history())
+        self.state, item = model.reserve(self.state, self.history(), 'reconcile', '6', '1', D)
+        self.state = model.complete(self.state, item, {})
+        (self.root/'android/app/Source.kt').rename(self.root/'macos/Source.kt')
+        moved = self.change('macos/README.md')
+        self.assertEqual(moved, self.history()[-1])
+
+    def test_skipped_paths_cannot_hide_a_lost_cursor(self):
+        tip = self.change('macos/File.swift')
+        with self.assertRaises(ValueError):
+            controller.release_history(self.state, [tip])
+
+
 class AuthorizationTest(unittest.TestCase):
     def env(self):
         return dict(GITHUB_REPOSITORY=model.REPOSITORY, VD_REPOSITORY_ID=model.REPOSITORY_ID,
@@ -97,6 +179,15 @@ class AuthorizationTest(unittest.TestCase):
                     GITHUB_EVENT_NAME='workflow_dispatch', VD_ACTOR_ID=model.OWNER_ID,
                     GITHUB_TRIGGERING_ACTOR='IlyasYOY', GITHUB_ACTOR='IlyasYOY',
                     VD_RELEASES_ENABLED='true', VD_PR_ENABLED='true')
+
+    def test_api_uses_active_name_only_for_the_same_repository(self):
+        for name in ('IlyasYOY/android-voice-dictation', 'IlyasYOY/voice-dictation'):
+            env = dict(self.env(), GITHUB_REPOSITORY=name)
+            model.authorize(env, 'reconcile')
+            with patch.dict(os.environ, env):
+                self.assertEqual('https://api.github.com/repos/' + name, github_api.API().root)
+            with self.assertRaises(ValueError):
+                model.authorize(dict(env, VD_REPOSITORY_ID='999'), 'reconcile')
 
     def test_owner_only_and_no_untrusted_ref_or_event(self):
         env = self.env()
@@ -128,7 +219,7 @@ class AuthorizationTest(unittest.TestCase):
             def load(self): return D, state
         env = dict(self.env(), GITHUB_EVENT_NAME='push', VD_CONTROLLER=D, VD_CERTIFICATE=CERT,
                    GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1')
-        def git(*args): return '\n'.join([A, B, C]) if args[0] == 'rev-list' else ''
+        def git(*args): return '\n'.join([A, B, C]) if args[0] == 'rev-list' else 'android/app/file'
         with patch.dict(os.environ, env), patch.object(controller, 'fingerprint', return_value='same'), patch.object(controller, 'git', side_effect=git):
             controller.guard(FakeAPI(), item)
             with patch.object(controller, 'git', return_value='\n'.join([A, C])):

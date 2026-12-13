@@ -12,7 +12,7 @@ import zipfile
 from model import MAX_APK_BYTES, check_attempt, require
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('verifier', ROOT / 'scripts/verify-release.py')
+spec = importlib.util.spec_from_file_location('verifier', ROOT / 'android/scripts/verify-release.py')
 verifier = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verifier)
 

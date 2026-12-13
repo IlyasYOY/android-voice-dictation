@@ -15,6 +15,6 @@ Reviewed against main `19614700da4671eaceaf1c2a6ee4445b24dc20a0`. The top-level 
 | Backup exclusions | `AndroidManifest.xml`, `res/xml/backup_rules.xml`, `res/xml/data_extraction_rules.xml` |
 | No release test endpoint | `src/debug` and `src/release` variants of `floating/DebugFloatingConfiguration.kt` plus release manifest |
 
-Paths without a prefix are beneath `app/src/main/java/io/github/ilyasyoy/voicedictation/`. Resource/manifest paths are beneath `app/src/main/`. Test existence is not a claim that every runtime test ran in this preparation task; see each PR's validation results.
+Paths without a prefix are beneath `android/app/src/main/java/io/github/ilyasyoy/voicedictation/`. Resource/manifest paths are beneath `android/app/src/main/`. Test existence is not a claim that every runtime test ran in this preparation task; see each PR's validation results.
 
 Release runtime dependencies are AndroidX/Compose, Kotlin/coroutines, OkHttp/Okio and their runtime dependencies. This statement does not cover firmware, Play services, other apps, provider servers, development tools or an arbitrary modified build. No provider request was made to validate privacy claims.

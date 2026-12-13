@@ -3,7 +3,7 @@ import base64
 import json
 import os
 from urllib import request, error
-from model import REPOSITORY, require
+from model import repository, require
 
 
 class NoRedirect(request.HTTPRedirectHandler):
@@ -13,7 +13,7 @@ class NoRedirect(request.HTTPRedirectHandler):
 
 class API:
     def __init__(self):
-        self.root = 'https://api.github.com/repos/' + REPOSITORY
+        self.root = 'https://api.github.com/repos/' + repository(os.environ)
         self.opener = request.build_opener(NoRedirect())
 
     def call(self, path, method='GET', data=None, missing=False, binary=False):
