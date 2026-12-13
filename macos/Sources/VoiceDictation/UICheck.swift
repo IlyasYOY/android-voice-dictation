@@ -1,0 +1,1408 @@
+import AppKit
+import AVFoundation
+import Carbon
+
+private extension DictationApp {
+    var holdID: UInt32 { keys[.hold]?.id ?? 0 }
+}
+
+// Never request permissions. Only the explicit chrome phase posts a global
+// shortcut and uses temporary pasteboard contents in a new browser profile.
+final class UICheck {
+    let fixtures: URL
+    let output: URL
+    let defaults: UserDefaults
+    let suite: String
+    let pasteboard = NSPasteboard.withUniqueName()
+    var storage: URL { output.appendingPathComponent("history") }
+    var transport: Cloud.Transport?
+    var sample = "en"
+    var denied = false
+    var insertion: (() -> Insertion?)?
+    var previewSample: (() -> Bool)?
+    var previewFixture: (() -> Bool)?
+    private let restart: Bool
+    private struct Failure: Error, CustomStringConvertible {
+        let description: String
+        init(_ text: String) { description = text }
+    }
+
+    static func fromArguments() throws -> UICheck? {
+        let args = CommandLine.arguments
+        guard args.contains("--exercise-ui") else { return nil }
+        guard args.count == 6, args[1] == "--exercise-ui", let id = UUID(uuidString: args[4]),
+              ["start", "restart", "textedit", "desktop", "desktop-toggle", "motion", "quick", "quick-restart", "chrome"].contains(args[5]) else { throw Failure("Invalid check parameters") }
+        return try UICheck(fixtures: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]),
+                           id: id, restart: ["restart","quick-restart"].contains(args[5]))
+    }
+    private init(fixtures: URL, output: URL, id: UUID, restart: Bool) throws {
+        self.fixtures = fixtures
+        self.output = output.appendingPathComponent(id.uuidString)
+        self.restart = restart
+        suite = "io.github.ilyasyoy.voicedictation.check." + id.uuidString
+        guard let isolated = UserDefaults(suiteName: suite) else { throw Failure("No isolated defaults") }
+        defaults = isolated
+        if !restart {
+            try FileManager.default.createDirectory(at: self.output, withIntermediateDirectories: false)
+        } else if !FileManager.default.fileExists(atPath: self.output.path) { throw Failure("Missing check") }
+    }
+    func record(to file: URL) throws -> Recording {
+        let source = fixtures.appendingPathComponent(sample + ".m4a")
+        let audio = try AVAudioFile(forReading: source)
+        let format = audio.processingFormat
+        guard audio.length > 0, Double(audio.length) / format.sampleRate < 60,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(format.sampleRate * 0.12))
+        else { throw Failure("Invalid sample") }
+        let rate = 24000.0
+        guard let mono = AVAudioFormat(standardFormatWithSampleRate:rate,channels:1),
+              let converter = AVAudioConverter(from:format,to:mono),
+              let converted = AVAudioPCMBuffer(pcmFormat:mono,frameCapacity:8192) else { throw Failure("Converter") }
+        let spectrum = Spectrum(rate:rate)
+        var levels: [VoiceLevels] = []
+        while audio.framePosition < audio.length {
+            try audio.read(into: buffer)
+            guard buffer.frameLength > 0 else { break }
+            var consumed = false
+            var error:NSError?
+            let status = converter.convert(to:converted,error:&error) { _, flag in
+                guard !consumed else { flag.pointee = .noDataNow; return nil }
+                consumed = true
+                flag.pointee = .haveData
+                return buffer
+            }
+            guard status != .error, error == nil, let data = converted.floatChannelData?[0] else { throw Failure("Convert sample") }
+            let frames = UnsafeBufferPointer(start: data, count: Int(converted.frameLength))
+            spectrum.accept(frames) { levels.append($0) }
+        }
+        guard !levels.isEmpty else { throw Failure("Empty sample") }
+        try FileManager.default.copyItem(at: source, to: file)
+        return .sample(levels,ProcessInfo.processInfo.systemUptime,1024/rate)
+    }
+
+    private func require(_ ok: Bool, _ why: String) throws {
+        if !ok { throw Failure(why) }
+    }
+    @MainActor private func capture(_ window: NSWindow, _ name: String) throws {
+        guard window.isVisible, let view = window.contentView else { throw Failure("Hidden " + name) }
+        try captureView(view,name)
+    }
+    @MainActor private func captureView(_ view:NSView,_ name:String) throws {
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        guard let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw Failure("Bitmap") }
+        view.cacheDisplay(in: view.bounds, to: image)
+        guard let png = image.converting(to:.sRGB, renderingIntent:.relativeColorimetric)?.representation(using: .png, properties: [:]) else { throw Failure("PNG") }
+        try png.write(to: output.appendingPathComponent(name + ".png"))
+    }
+
+    // Only send Carbon events inside this application, after OS registration.
+    private func key(_ id: UInt32, down: Bool) throws {
+        var event: EventRef?
+        var key = EventHotKeyID(signature: 0x4B4C594B, id: id)
+        let kind = down ? kEventHotKeyPressed : kEventHotKeyReleased
+        guard CreateEvent(nil, OSType(kEventClassKeyboard), UInt32(kind), GetCurrentEventTime(), 0, &event) == noErr,
+              let event else { throw Failure("Create Carbon event") }
+        defer { ReleaseEvent(event) }
+        try require(SetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
+                                      MemoryLayout<EventHotKeyID>.size, &key) == noErr, "Set key")
+        try require(SendEventToEventTarget(event, GetApplicationEventTarget()) == noErr, "Dispatch key")
+    }
+    @MainActor private func changeKey(_ id: UInt32, down: Bool) async throws {
+        try key(id, down:down)
+        await Task.yield()
+        try await Task.sleep(for:.milliseconds(25))
+    }
+    @MainActor private func press(_ id: UInt32) async throws {
+        try await changeKey(id,down:true)
+        try await changeKey(id,down:false)
+    }
+    @MainActor private func hold(_ app:DictationApp) async throws {
+        try await changeKey(app.holdID,down:true)
+        guard let id = app.active?.id,app.recordingWhileHeld else { throw Failure("Key down must record") }
+        try await changeKey(app.holdID,down:true)
+        try require(app.active?.id == id && app.recordingWhileHeld && app.task == nil,"Ignore repeats")
+    }
+    @MainActor private func release(_ app:DictationApp) async throws {
+        try await changeKey(app.holdID,down:false)
+        try require(!app.recordingWhileHeld && app.recording == nil,"Release ends recording")
+    }
+    @MainActor private func menu(_ app: DictationApp, _ title: String) throws {
+        guard let menu = app.actions, let item = menu.item(withTitle: title), item.isEnabled
+        else { throw Failure("Menu: " + title) }
+        menu.performActionForItem(at: menu.index(of: item))
+    }
+    @MainActor private func configure(_ window: ShortcutWindow, _ code: Int, _ name: String,
+                                      _ flags: NSEvent.ModifierFlags = [.command, .option, .control]) throws {
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: name, charactersIgnoringModifiers: name, isARepeat: false,
+            keyCode: UInt16(code)) else { throw Failure("Create key") }
+        NSApp.sendEvent(event)
+    }
+    @MainActor private func waitForResult(_ app: DictationApp, since start: TimeInterval) async throws -> String {
+        while app.active != nil && ProcessInfo.processInfo.systemUptime - start < 35 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard app.active == nil, let text = app.history?.rows.first?.text else {
+            throw Failure("No result: " + app.dot.status)
+        }
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        print("sample=\(sample) stop-to-result-ms=\(Int(elapsed * 1000)) text=\(text)")
+        return text
+    }
+    @MainActor func run(_ app: DictationApp) async {
+        do {
+            try await Task.sleep(for: .milliseconds(450))
+            print("AX=\(AXIsProcessTrusted()) post=\(CGPreflightPostEventAccess()) local=\(LocalSpeech.installed)")
+            guard let history = app.history else { throw Failure("History") }
+            if CommandLine.arguments.last == "chrome" {
+                defer {defaults.removePersistentDomain(forName:suite)}
+                try await exerciseChrome(app)
+                print("PASS Chrome")
+            } else if CommandLine.arguments.last == "quick" {
+                try await exerciseQuick(app)
+                print("PASS quick")
+            } else if CommandLine.arguments.last == "quick-restart" {
+                defer { defaults.removePersistentDomain(forName:suite) }
+                try require(app.quick.enabled && app.quick.item != nil && app.quick.panel == nil,"Menu item restore")
+                try require(app.offline && app.hasKey && app.dot.pinned && app.editOptions.enabled &&
+                    app.editOptions.decide && app.editOptions.fast && app.editOptions.prompt == EditSettings().prompt,"Quick preferences restore")
+                app.quick.item?.button?.performClick(nil)
+                try require(app.quick.panel?.isVisible == true,"Reopen after restart")
+                app.quick.setEnabled(false)
+                try require(!app.quick.enabled && app.quick.panel == nil && app.quick.item == nil,"Immediate removal")
+                print("PASS quick restart")
+            } else if CommandLine.arguments.last == "motion" {
+                defer { defaults.removePersistentDomain(forName:suite) }
+                try await exerciseMotion(app)
+                print("PASS motion")
+            } else if CommandLine.arguments.last == "desktop" || CommandLine.arguments.last == "desktop-toggle" {
+                let mode: ShortcutMode = CommandLine.arguments.last == "desktop-toggle" ? .press : .hold
+                defer { defaults.removePersistentDomain(forName:suite) }
+                app.finishIntro()
+                app.home.makeKeyAndOrderFront(nil)
+                sample = "word"
+                let key = Hotkey(code:UInt32(kVK_ANSI_J),mods:UInt32(controlKey | optionKey | shiftKey | cmdKey))
+                try require(app.register(key,mode:mode) == noErr,"Register external test key")
+                func signal(_ name:String) throws {
+                    try Data(String(ProcessInfo.processInfo.processIdentifier).utf8).write(to:output.appendingPathComponent(name))
+                }
+                func wait(_ ready:()->Bool) async throws {
+                    for _ in 0..<200 {
+                        if ready() { return }
+                        try await Task.sleep(for:.milliseconds(100))
+                    }
+                    throw Failure("External UI timeout")
+                }
+                try signal("ready")
+                try await wait { app.recording != nil }
+                try signal("recording")
+                if mode == .press {
+                    try await Task.sleep(for:.milliseconds(500))
+                    try require(app.recordingByPress,"Toggle must survive release")
+                    try signal("latched")
+                }
+                try await wait { app.active == nil }
+                try require(history.rows.first?.text == "Молоко.","OS hotkey to Parakeet")
+                print("PASS system shortcut")
+                app.home.performClose(nil)
+                try signal("closed")
+                try await wait { app.home.isVisible }
+                try require(app.keys[mode] != nil,"hotkey after Dock reopen")
+                print("PASS Dock reopen")
+                try signal("reopened")
+            } else if CommandLine.arguments.last == "textedit" {
+                defer { defaults.removePersistentDomain(forName: suite) }
+                app.finishIntro()
+                app.settings.close()
+                try await exerciseTextEdit(app)
+                print("PASS TextEdit")
+            } else if restart {
+                try require(abs(app.dictationFraction - 0.32) < 0.001,"Split preference restored")
+                // Window managers can choose a different width on each launch.
+                if app.home.contentView!.bounds.width < 875 {
+                    app.home.setContentSize(NSSize(width:930,height:590))
+                    try await Task.sleep(for:.milliseconds(220))
+                }
+                let width = app.home.contentView!.bounds.width
+                let restored = (width * app.dictationFraction).rounded()
+                try checkDivider(app.home, at:restored)
+                print("PASS restored split at \(restored) of \(width)")
+                try require(app.keys[.hold] != nil && app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_J)
+                            && !app.settings.isVisible, "Shortcut restore")
+                try require(history.rows.contains { $0.text?.hasPrefix("A rainbow") == true }
+                            && history.rows.allSatisfy { FileManager.default.fileExists(atPath: history.audio($0.id).path) },
+                            "History restore")
+                try require(app.keys[.press]?.shortcut.code == UInt32(kVK_ANSI_K),"Toggle restore")
+                app.configurePress()
+                app.settings.skip.performClick(nil)
+                try require(app.keys[.press] == nil && app.keys[.hold] != nil && defaults.data(forKey:"pressShortcut") == nil,"Disable toggle only")
+                app.configure()
+                app.settings.skip.performClick(nil)
+                try require(app.keys[.hold] == nil && defaults.data(forKey: "shortcut") == nil, "Disable")
+                defaults.removePersistentDomain(forName: suite)
+                print("PASS restart rows=\(history.rows.count), hotkey restore and disable")
+            } else {
+                try exercisePasteboard(app)
+                try await exercise(app, history)
+                print("PASS UI")
+            }
+        } catch { print("FAIL \(error)") }
+        pasteboard.releaseGlobally()
+        fflush(stdout)
+        NSApp.terminate(nil)
+    }
+    @MainActor private func exercisePasteboard(_ app:DictationApp) throws {
+        try require(app.insertionMode == .automatic &&
+            app.insertionMode.resolved(for:"com.google.Chrome") == .paste &&
+            app.insertionMode.resolved(for:"com.openai.codex") == .paste &&
+            app.insertionMode.resolved(for:"com.apple.TextEdit") == .direct &&
+            app.insertionMode.resolved(for:"ru.keepcoder.Telegram") == .direct,"Default insertion mode")
+        app.insertionMode = .direct
+        try require(app.insertionMode.resolved(for:"com.google.Chrome") == .direct,"Direct override")
+        app.insertionMode = .paste
+        try require(app.insertionMode.resolved(for:"com.apple.TextEdit") == .paste,"Paste override")
+        app.insertionMode = .automatic
+        let cursor = CFRange(location:7,length:0)
+        let next = CFRange(location:10,length:0)
+        var spanReads = 0
+        func verify(_ after:CFRange?, _ count:Int, _ span:String?) -> Bool {
+            Editor.matchesPaste("a🙂",before:cursor,length:8,after:after,newLength:count) { start, size in
+                spanReads += 1
+                return start == 7 && size == 3 ? span : nil
+            }
+        }
+        try require(verify(next,11,nil) && !verify(cursor,8,"a🙂") &&
+                    !verify(nil,11,"a🙂") && spanReads == 0,"No reads without evidence")
+        try require(verify(next,10,"a🙂") && verify(cursor,11,"a🙂") &&
+                    !verify(next,10,"b🙂") && !verify(cursor,11,nil) && spanReads == 4,
+                    "Rich editor verification at the original UTF16 offset")
+        let board = NSPasteboard.withUniqueName()
+        defer {TemporaryPaste.finishPending();board.releaseGlobally()}
+        board.clearContents()
+        guard let first = TemporaryPaste("α",board:board) else {throw Failure("Empty pasteboard")}
+        try require(first.restore() && board.string(forType:.string) == nil,"Restore empty")
+        let one = NSPasteboardItem(),two = NSPasteboardItem()
+        let bytes = Data("{\\rtf1\\ansi Before}".utf8)
+        one.setString("Before",forType:.string)
+        one.setData(bytes,forType:.rtf)
+        two.setString("After",forType:.string)
+        board.clearContents()
+        try require(board.writeObjects([one,two]),"Seed private pasteboard")
+        guard let lease = TemporaryPaste("Слово",board:board) else {throw Failure("Multi-format lease")}
+        try require(lease.ownsClipboard && board.string(forType:.string) == "Слово" &&
+                    TemporaryPaste("overlap",board:board) == nil,"Exclusive paste")
+        try require(lease.restore() && board.pasteboardItems?.count == 2 &&
+            board.pasteboardItems?.first?.data(forType:.rtf) == bytes &&
+            board.pasteboardItems?.first?.string(forType:.string) == "Before" &&
+            board.pasteboardItems?.last?.string(forType:.string) == "After","Restore multiple formats")
+        guard let newer = TemporaryPaste("Word",board:board) else {throw Failure("Second lease")}
+        board.clearContents()
+        board.setString("User copy",forType:.string)
+        try require(newer.restore() && board.string(forType:.string) == "User copy","Respect newer copy")
+        board.clearContents()
+        board.setData(Data(),forType:NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        let stamp = board.changeCount
+        try require(TemporaryPaste("Skip",board:board) == nil && board.changeCount == stamp,"Protected board")
+        print("PASS modes, empty and multi-item clipboard, overlap, newer copy, protected data")
+    }
+    // The chrome phase alone opts into an OS hotkey and a temporary general pasteboard.
+    // Always use a new profile and an unguessable local fixture title, never an existing tab.
+    @MainActor private func beginPreview(_ app:DictationApp, fixture:@escaping () -> Bool) {
+        previewFixture = fixture
+        defaults.set(true,forKey:"hasKey")
+        defaults.set(true,forKey:"context")
+        app.setOffline(false)
+        app.pin(true)
+    }
+    @MainActor private func endPreview(_ app:DictationApp) {
+        app.pin(false)
+        previewFixture = nil
+        defaults.removeObject(forKey:"hasKey")
+        defaults.removeObject(forKey:"context")
+        app.setOffline(true)
+    }
+    @MainActor private func expectPreview(_ app:DictationApp, _ expected:Bool, _ label:String) async throws {
+        try await Task.sleep(for:.milliseconds(350))
+        for _ in 0..<12 where app.dot.hintAvailable != expected {
+            try await Task.sleep(for:.milliseconds(75))
+        }
+        try require(previewFixture?() == true && app.dot.phase == .idle && app.dot.hintAvailable == expected,label)
+    }
+
+    @MainActor private func exerciseChrome(_ app:DictationApp) async throws {
+        try require(AXIsProcessTrusted() && CGPreflightPostEventAccess(),"Chrome requires AX and event posting")
+        app.finishIntro()
+        sample = "word"
+        app.setOffline(true)
+        let hotkey = Hotkey(code:UInt32(kVK_ANSI_J),mods:UInt32(controlKey | optionKey | shiftKey | cmdKey))
+        try require(app.register(hotkey) == noErr,"Chrome test shortcut")
+        let title = "Voice Dictation " + UUID().uuidString
+        let fixture = output.appendingPathComponent("fixture.html")
+        let page = """
+        <!doctype html><meta charset="utf-8"><title>\(title)</title>
+        <textarea autofocus rows="4" cols="52"></textarea>
+        <p><input type="text"></p><input type="search">
+        <div contenteditable="true">Test</div><input type="password">
+        """
+        try Data(page.utf8).write(to:fixture,options:.withoutOverwriting)
+        let browser = Process()
+        browser.executableURL = URL(fileURLWithPath:"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+        browser.arguments = ["--user-data-dir="+output.appendingPathComponent("profile").path,
+            "--no-first-run","--no-default-browser-check","--disable-sync","--disable-background-networking",
+            "--disable-search-engine-choice-screen","--new-window",fixture.absoluteString]
+        browser.standardOutput = FileHandle.nullDevice
+        browser.standardError = FileHandle.nullDevice
+        try browser.run()
+        let pid = browser.processIdentifier
+        defer {
+            insertion = nil
+            if browser.isRunning {NSRunningApplication(processIdentifier:pid)?.terminate()}
+        }
+        let root = AXUIElementCreateApplication(pid)
+        func attr(_ item:AXUIElement,_ name:String) -> CFTypeRef? {
+            var value:CFTypeRef?
+            return AXUIElementCopyAttributeValue(item,name as CFString,&value) == .success ? value:nil
+        }
+        func inFixture() -> Bool {
+            guard browser.isRunning, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let w = attr(root,kAXFocusedWindowAttribute),CFGetTypeID(w) == AXUIElementGetTypeID(),
+                  let name = attr(w as! AXUIElement,kAXTitleAttribute) as? String else {return false}
+            return name.contains(title)
+        }
+        func wait(_ ms:Int=250) async throws {try await Task.sleep(for:.milliseconds(ms))}
+        for i in 0..<90 {
+            if inFixture() {break}
+            if i % 10 == 5 {NSRunningApplication(processIdentifier:pid)?.activate()}
+            try await wait(100)
+        }
+        try require(inFixture(),"Isolated Chrome window")
+        try await wait(700)
+        func value() -> String? {
+            guard inFixture(),let f = attr(root,kAXFocusedUIElementAttribute),
+                  CFGetTypeID(f) == AXUIElementGetTypeID() else {return nil}
+            return attr(f as! AXUIElement,kAXValueAttribute) as? String
+        }
+        func key(_ code:Int,_ flags:CGEventFlags=[]) async throws {
+            try require(inFixture(),"Lost fixture focus")
+            for down in [true,false] {
+                guard let e = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(code),keyDown:down) else {throw Failure("Key event")}
+                e.flags = flags
+                e.postToPid(pid)
+            }
+            try await wait()
+        }
+        func target() -> Insertion? {
+            guard inFixture(),let ed = Editor.capture(allowReplacement:true,mode:app.insertionMode),
+                  ed.pid == pid, ed.method == .paste else {return nil}
+            return ed.insertion()
+        }
+        insertion = target
+        func paste(_ text:String,_ expected:String) async throws {
+            guard let session = target() else {throw Failure("Chrome target")}
+            try await wait()
+            let status = await session.insertAndVerify(text,inlineWord:false)
+            try require(status == .confirmed && value() == expected,"Chrome paste: \(status)")
+            let second = await session.insertAndVerify(text,inlineWord:false)
+            try require(second == .skipped && value() == expected,"Duplicate paste")
+        }
+        try require(value() == "" && target() != nil,"Empty textarea")
+        guard let down = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(hotkey.code),keyDown:true),
+              let up = CGEvent(keyboardEventSource:nil,virtualKey:CGKeyCode(hotkey.code),keyDown:false)
+        else {throw Failure("Hotkey events")}
+        down.flags = [.maskCommand,.maskAlternate,.maskControl,.maskShift]
+        up.flags = down.flags
+        down.post(tap:.cghidEventTap)
+        try await wait(900)
+        up.post(tap:.cghidEventTap)
+        try require(app.active != nil && app.target != nil,"Chrome global hotkey")
+        let word = try await waitForResult(app,since:ProcessInfo.processInfo.systemUptime)
+        try require(word == "Молоко." && value() == word,"Parakeet into Chrome")
+        print("PASS Chrome global hotkey to Parakeet to paste")
+        beginPreview(app,fixture:inFixture)
+        defer {endPreview(app)}
+        try await expectPreview(app,true,"Chrome readable textarea")
+        try capture(app.dot.panel,"chrome-context")
+        try await key(kVK_ANSI_A,.maskCommand)
+        try await expectPreview(app,false,"Chrome selection")
+        print("PASS Chrome idle brackets and selection")
+        try await paste("Привет 🙂","Привет 🙂")
+        try await key(kVK_LeftArrow)
+        try await paste("мир ","Привет мир 🙂")
+        try await key(kVK_ANSI_A,.maskCommand)
+        try await paste("Hello\nМир","Hello\nМир")
+        try await key(kVK_Tab)
+        try await expectPreview(app,false,"Chrome empty field")
+        try await paste("Text","Text")
+        try await key(kVK_Tab)
+        try await paste("Поиск","Поиск")
+        try await key(kVK_Tab)
+        try await key(kVK_ANSI_A,.maskCommand)
+        try await paste("Пример","Пример")
+        guard let previous = target() else {throw Failure("Missing contenteditable")}
+        try await key(kVK_Tab)
+        previous.validate()
+        try await expectPreview(app,false,"Chrome password hint")
+        try require(inFixture() && Editor.capture() == nil && !previous.valid,"Password and changed field")
+        print("PASS Chrome selection, emoji, cursor, multiline, input, search, contenteditable, password")
+        try await key(kVK_ANSI_L,.maskCommand)
+        try await paste("https://example.invalid/fixture","https://example.invalid/fixture")
+        try await expectPreview(app,false,"Chrome address bar hint")
+        try await key(kVK_Escape)
+        print("PASS Chrome address bar")
+    }
+
+    @MainActor private func exerciseQuick(_ app:DictationApp) async throws {
+        app.finishIntro()
+        app.openPreferences()
+        sample = "word"
+        let quick = app.quick
+        try require(!quick.enabled && quick.item == nil && NSApp.activationPolicy() == .regular,"Menu default and Dock")
+        var requests = 0
+        transport = { _ in requests += 1; throw CloudError.disabled }
+        defaults.set(true,forKey:"hasKey")
+        app.editOptions.prompt = "Draft"
+        func signal(_ name:String) throws {
+            try Data(String(ProcessInfo.processInfo.processIdentifier).utf8).write(to:output.appendingPathComponent(name))
+        }
+        try signal("ready")
+        for _ in 0..<160 {
+            if quick.panel?.isVisible == true { break }
+            if quick.enabled && FileManager.default.fileExists(atPath:output.appendingPathComponent("open").path) {
+                quick.item?.button?.performClick(nil)
+            }
+            try await Task.sleep(for:.milliseconds(75))
+        }
+        guard let panel = quick.panel, panel.isVisible,let button = quick.item?.button else { throw Failure("Open quick panel") }
+        try require(button.image?.isTemplate == true && !panel.canBecomeKey && !panel.isKeyWindow,"Template or focus")
+        panel.appearance = NSAppearance(named:.aqua)
+        try await Task.sleep(for:.milliseconds(400))
+        try captureView(button,"quick-icon")
+        try capture(panel,"quick-light")
+        app.editBinding(\.model).wrappedValue = "gpt-4.1-mini"
+        try require(app.savedEdit.model == "gpt-4.1-mini","Model selection")
+        app.editBinding(\.model).wrappedValue = "gpt-6-luna"
+        try capture(app.home,"quick-settings")
+        panel.appearance = NSAppearance(named:.darkAqua)
+        try await Task.sleep(for:.milliseconds(350))
+        try signal("started")
+        var sawRecording = false
+        var sawCancel = false
+        var sawProcessing = false
+        let start = ContinuousClock.now
+        for i in 0..<260 {
+            try await Task.sleep(until:start.advanced(by:.milliseconds(i*100)),clock:.continuous)
+            try capture(panel,String(format:"quick-%03d",i))
+            if app.recording != nil {
+                if !sawRecording {
+                    try captureView(button,"quick-icon-recording")
+                    try capture(panel,"quick-recording")
+                    sawRecording = true
+                }
+                try require(quick.indicatingRecording && !app.canChangeRecognition,"Recording indicator")
+                app.offlineBinding.wrappedValue = false
+                try require(app.offline,"Offline lock")
+            } else if app.active != nil {
+                try require(!quick.indicatingRecording && !app.canChangeRecognition,"Processing lock")
+                sawProcessing = true
+            } else if sawRecording && app.history?.rows.isEmpty == true {
+                sawCancel = true
+            } else if app.history?.rows.first?.text == "Молоко." {
+                try require(sawRecording && sawCancel && sawProcessing,"Recording lifecycle")
+                print("PASS cancel, stop, Parakeet, frames=\(i+1)")
+                break
+            }
+        }
+        try require(app.history?.rows.first?.text == "Молоко." && requests == 0,"Local result and no HTTP")
+        try require(app.dot.pinned && app.savedEdit.enabled && app.savedEdit.fast && app.savedEdit.decide &&
+            app.savedEdit.prompt == EditSettings().prompt && app.editOptions.prompt == "Draft","Shared edits with draft")
+        try require(!panel.isKeyWindow && app.home.isKeyWindow,"Main window focus")
+        button.performClick(nil)
+        try require(!panel.isVisible,"Repeat press closes")
+        for screen in NSScreen.screens {
+            let visible = screen.visibleFrame
+            let anchor = NSRect(x:visible.maxX-24,y:visible.maxY,width:24,height:22)
+            let rect = QuickPanel.frame(anchor:anchor,visible:visible)
+            panel.setFrame(rect,display:true)
+            try require(visible.contains(panel.frame),"Fit menu on display")
+        }
+        print("PASS geometry displays=\(NSScreen.screens.count)")
+        button.performClick(nil)
+        Language.russian = false
+        app.objectWillChange.send()
+        try await Task.sleep(for:.milliseconds(280))
+        try capture(panel,"quick-en")
+        if let outside = NSEvent.mouseEvent(with:.otherMouseDown,location:NSPoint(x:8,y:8),modifierFlags:[],
+            timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:app.home.windowNumber,context:nil,
+            eventNumber:0,clickCount:1,pressure:1) {
+            NSApp.sendEvent(outside)
+        }
+        try require(!panel.isVisible,"Outside click dismiss")
+        button.performClick(nil)
+        app.openPreferences()
+        try require(!panel.isVisible,"Settings dismiss")
+        try signal("done")
+    }
+    @MainActor private func exerciseMotion(_ app:DictationApp) async throws {
+        app.finishIntro()
+        app.home.appearance = NSAppearance(named:.darkAqua)
+        app.home.setContentSize(NSSize(width:1150,height:680))
+        app.home.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for:.milliseconds(500))
+        let file = try AVAudioFile(forReading:fixtures.appendingPathComponent("en.m4a"))
+        let converted = output.appendingPathComponent("encoded.m4a")
+        let writer = try CaptureWriter(url:converted,source:file.processingFormat)
+        let input = AVAudioPCMBuffer(pcmFormat:file.processingFormat,frameCapacity:1024)!
+        while file.framePosition < file.length {
+            try file.read(into:input)
+            if input.frameLength == 0 { break }
+            writer.accept(input)
+        }
+        try require(writer.finish(),"AAC finalize")
+        let encoded = try AVAudioFile(forReading:converted)
+        let delta = abs(Double(encoded.length)/encoded.processingFormat.sampleRate-Double(file.length)/file.processingFormat.sampleRate)
+        try require(encoded.processingFormat.sampleRate == 24000 && delta < 0.3,"24 kHz AAC and duration")
+        print("PASS converter + 24kHz AAC duration delta=\(delta)")
+        defaults.set(true,forKey:"hasKey")
+        var options = EditSettings()
+        options.enabled = true
+        defaults.set(try JSONEncoder().encode(options),forKey:"editing")
+        transport = { request in
+            if request.url?.lastPathComponent == "transcriptions" {
+                try await Task.sleep(for:.milliseconds(1550))
+                return (Data(#"{"text":"A rainbow is a meteorological phenomenon."}"#.utf8),200)
+            }
+            try await Task.sleep(for:.milliseconds(1860))
+            return (Data(#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"A rainbow is a meteorological phenomenon."}]}]}"#.utf8),200)
+        }
+        guard let mark = app.dot.homeMark else { throw Failure("No live dictation control") }
+        var phases = Set<Phase>()
+        var frameNumber = 0
+        let start = ContinuousClock.now
+        for index in 0..<310 {
+            try await Task.sleep(until:start.advanced(by:.milliseconds(index*50)),clock:.continuous)
+            if index == 16 {
+                let key = Hotkey(code:UInt32(kVK_ANSI_J),mods:UInt32(controlKey | optionKey | shiftKey | cmdKey))
+                try require(app.register(key) == noErr,"Motion shortcut")
+                try await hold(app)
+            }
+            if index == 210 { try await release(app) }
+            if index == 80 || index == 232 || index == 270 {
+                try capture(app.home,"home-\(index)")
+                try capture(app.dot.panel,"bar-\(index)")
+            }
+            phases.insert(app.dot.phase)
+            guard mark.window == app.home,let bitmap = mark.bitmapImageRepForCachingDisplay(in:mark.bounds) else { throw Failure("Live mark") }
+            mark.cacheDisplay(in:mark.bounds,to:bitmap)
+            guard let png = bitmap.converting(to:.sRGB, renderingIntent:.relativeColorimetric)?.representation(using:.png,properties:[:]) else { throw Failure("Mark bitmap") }
+            try png.write(to:output.appendingPathComponent(String(format:"mark-%03d.png",frameNumber)))
+            frameNumber += 1
+        }
+        try require(phases.isSuperset(of:[.idle,.record,.recognize,.edit,.notice]),"All motion phases")
+        print("PASS frames=\(frameNumber), real synthetic PCM, mocked cloud and edit")
+    }
+
+    @MainActor private func exerciseTextEdit(_ app: DictationApp) async throws {
+        guard AXIsProcessTrusted() else { throw Failure("Accessibility required") }
+        try require(LocalSpeech.installed, "Local model required")
+        let document = output.appendingPathComponent("DictationApp-\(UUID().uuidString).txt")
+        let original = "Купить  сегодня"
+        try Data(original.utf8).write(to: document, options: .withoutOverwriting)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        configuration.addsToRecentItems = false
+        configuration.arguments = ["-ApplePersistenceIgnoreState", "YES"]
+        let existing = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit")
+        let process = try await NSWorkspace.shared.open([document], withApplicationAt:
+            URL(fileURLWithPath: "/System/Applications/TextEdit.app"), configuration: configuration)
+        let pid = process.processIdentifier
+        try require(!existing.contains { $0.processIdentifier == pid }, "Refusing existing TextEdit")
+
+        func focused() -> Editor? {
+            guard !process.isTerminated, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let editor = Editor.capture(allowReplacement:true), editor.pid == pid,
+                  let path = attribute(editor.window, kAXDocumentAttribute) as? String,
+                  let url = URL(string: path), url.isFileURL,
+                  url.resolvingSymlinksInPath().path == document.resolvingSymlinksInPath().path else { return nil }
+            return editor
+        }
+        func attribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
+            return value
+        }
+        func matches(_ text: String) -> Bool {
+            guard let editor = focused() else { return false }
+            return attribute(editor.field, kAXValueAttribute) as? String == text
+        }
+        func move(_ location: Int) throws {
+            var range = CFRange(location: location, length: 0)
+            guard matches(original), let editor = focused(), let value = AXValueCreate(.cfRange, &range),
+                  AXUIElementSetAttributeValue(editor.field, kAXSelectedTextRangeAttribute as CFString, value) == .success
+            else { throw Failure("Cannot position synthetic caret") }
+        }
+        for _ in 0..<50 {
+            if matches(original) { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try require(matches(original), "Isolated document not confirmed")
+        try move(7)
+        try await Task.sleep(for:.milliseconds(220))
+        beginPreview(app) { focused() != nil }
+        try await expectPreview(app,true,"TextEdit readable cursor")
+        try capture(app.dot.panel,"textedit-context")
+        var selected = CFRange(location:0,length:6)
+        guard let field = focused()?.field, let selectedValue = AXValueCreate(.cfRange,&selected),
+              AXUIElementSetAttributeValue(field,kAXSelectedTextRangeAttribute as CFString,selectedValue) == .success
+        else {throw Failure("Select synthetic word")}
+        try await expectPreview(app,false,"TextEdit selection must clear context")
+        try move(7)
+        try await expectPreview(app,true,"TextEdit caret must restore context")
+        endPreview(app)
+        print("PASS TextEdit idle brackets, selection and caret")
+        let prompt = focused()?.insertion().context()
+        print("TextEdit context available=\(prompt?.contains("Купить") == true && prompt?.contains("сегодня") == true)")
+        sample = "word"
+        let key = Hotkey(code:UInt32(kVK_ANSI_J),mods:UInt32(controlKey | optionKey | shiftKey | cmdKey))
+        try require(app.register(key) == noErr,"TextEdit shortcut")
+        defaults.set(true, forKey: "inlineWord")
+        insertion = { focused()?.insertion() }
+        defer { insertion = nil }
+        app.quick.setEnabled(true)
+        app.quick.item?.button?.performClick(nil)
+        try await Task.sleep(for:.milliseconds(250))
+        try require(app.quick.panel?.isVisible == true && focused() != nil,"Quick panel keeps TextEdit focused")
+        defer { app.quick.setEnabled(false) }
+        for scenario in ["cancel", "move", "insert"] {
+            try move(7)
+            try await Task.sleep(for: .milliseconds(220))
+            try require(focused()?.caret.location == 7 && matches(original), "Original caret")
+            try await hold(app)
+            try require(app.target != nil, "Missing target")
+            if scenario == "cancel" {
+                try menu(app, "Отменить диктовку")
+                try await release(app)
+                try require(app.active == nil && matches(original), "Cancel")
+            } else {
+                if scenario == "move" {
+                    try move(2)
+                    try await Task.sleep(for: .milliseconds(300))
+                    try move(7)
+                }
+                let start = ProcessInfo.processInfo.systemUptime
+                try await release(app)
+                _ = try await waitForResult(app, since: start)
+                try require(matches(scenario == "move" ? original : "Купить молоко сегодня"),
+                            "Unexpected synthetic result: " + scenario)
+            }
+            print("PASS TextEdit case " + scenario)
+        }
+        let expected = "Купить молоко сегодня"
+        guard matches(expected),let editor = focused() else { throw Failure("TextEdit focus") }
+        var range = CFRange(location:7,length:0)
+        guard let value = AXValueCreate(.cfRange,&range),
+              AXUIElementSetAttributeValue(editor.field,kAXSelectedTextRangeAttribute as CFString,value) == .success else { throw Failure("Caret") }
+        try await Task.sleep(for:.milliseconds(230))
+        let multiline = "Hello 🙂\nПривет "
+        guard matches(expected),let current = focused(),current.caret.location == 7,
+              current.insertion().insert(multiline) == .confirmed,
+              matches("Купить "+multiline+"молоко сегодня") else { throw Failure("Multilingual insertion") }
+        print("PASS TextEdit Cyrillic English emoji multiline")
+        let currentValue = "Купить "+multiline+"молоко сегодня"
+        var selection = CFRange(location:7,length:(multiline+"молоко").utf16.count)
+        guard matches(currentValue),let area = focused(),let selected = AXValueCreate(.cfRange,&selection),
+              AXUIElementSetAttributeValue(area.field,kAXSelectedTextRangeAttribute as CFString,selected) == .success
+              else { throw Failure("TextEdit selection") }
+        try await Task.sleep(for:.milliseconds(220))
+        guard matches(currentValue),Editor.capture() == nil,
+              let selectedField = focused(),selectedField.caret.length == selection.length else { throw Failure("Protected selection") }
+        try await hold(app)
+        try require(app.target?.contextAvailable == false && matches(currentValue),"No context during replacement")
+        let start = ProcessInfo.processInfo.systemUptime
+        try await release(app)
+        let result = try await waitForResult(app,since:start)
+        try require(matches("Купить " + result + " сегодня") && app.copyID == nil,"Replace exact selection")
+        print("PASS TextEdit selection replacement")
+    }
+
+    @MainActor private func checkConflict(_ app: DictationApp) throws {
+        let window = app.settings
+        let saved = defaults.data(forKey: "shortcut")
+        let old = app.holdID
+        var blocker: EventHotKeyRef?
+        let result = RegisterEventHotKey(UInt32(kVK_ANSI_L), UInt32(cmdKey | controlKey | optionKey),
+                                         EventHotKeyID(signature: 0x54455354, id: 1),
+                                         GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &blocker)
+        guard result == noErr, let blocker else { throw Failure("Reserve conflict key: \(result)") }
+        defer { UnregisterEventHotKey(blocker) }
+        window.change.performClick(nil)
+        try configure(window, kVK_ANSI_L, "l")
+        try require(app.holdID == old && window.listening && app.keys[.hold] != nil
+                    && defaults.data(forKey: "shortcut") == saved, "Conflict must preserve binding")
+        try require(window.feedback.stringValue.contains("занято"), "Conflict: " + window.feedback.stringValue)
+        try capture(window, "shortcut-conflict")
+        print("PASS Carbon conflict preserved active and stored key")
+    }
+
+    @MainActor private func checkShortcutChoices(_ app: DictationApp) async throws {
+        let window = app.settings
+        try checkConflict(app)
+        let attempt = app.nextHotkeyId
+        try configure(window, kVK_Space, " ", .option)
+        try require(window.pending == nil && app.nextHotkeyId == attempt + 1, "Option-Space reached Carbon")
+        if app.holdID == attempt {
+            try require(app.keys[.hold]?.shortcut.title == "⌥Space" && !window.listening, "Option-Space display")
+            try await press(app.holdID)
+            try require(app.active == nil && window.feedback.stringValue.contains("работает"), "Option-Space test")
+            print("PASS Option-Space registered and tested")
+        } else {
+            try require(window.listening && app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_K), "System refusal")
+            print("Option-Space reached macOS: " + window.feedback.stringValue)
+        }
+        try capture(window, "shortcut-option-space")
+
+        for (code, name, flags) in [(kVK_F17, "\u{F714}", NSEvent.ModifierFlags()),
+                                     (kVK_F18, "\u{F715}", NSEvent.ModifierFlags.shift)] {
+            let previous = app.holdID
+            let stored = defaults.data(forKey: "shortcut")
+            let next = app.nextHotkeyId
+            window.change.performClick(nil)
+            try configure(window, code, name, flags)
+            try require(window.pending?.code == UInt32(code) && app.nextHotkeyId == next
+                        && defaults.data(forKey: "shortcut") == stored, "No registration before confirmation")
+            try await press(previous)
+            try require(window.pending != nil && window.feedback.stringValue.contains("набору"), "Warning visible")
+            if flags.isEmpty { try capture(window, "shortcut-confirm") }
+            window.skip.performClick(nil)
+            try require(window.pending == nil && app.holdID == previous
+                        && defaults.data(forKey: "shortcut") == stored, "Cancel keeps previous shortcut")
+            window.change.performClick(nil)
+            try configure(window, code, name, flags)
+            window.done.performClick(nil)
+            try require(app.holdID == next && app.keys[.hold]?.shortcut.code == UInt32(code)
+                        && window.pending == nil, "Confirmed shortcut: " + window.feedback.stringValue)
+            print("PASS \(window.current.stringValue) cancel and confirm")
+        }
+        window.change.performClick(nil)
+        try configure(window, kVK_Escape, "\u{1B}", [])
+        try require(window.pending?.isPlainEscape == true && window.isVisible, "Esc confirmation")
+        try capture(window, "shortcut-escape")
+        window.done.performClick(nil)
+        try require(app.keys[.hold]?.shortcut.isPlainEscape == true, "Assign Esc")
+        window.close()
+        try await hold(app)
+        try require(app.recording != nil && app.escape == nil && app.dot.status.contains("меню"),
+                    "Esc starts without a second cancellation binding")
+        try menu(app, "Отменить диктовку")
+        try await release(app)
+        try require(app.active == nil, "Menu cancellation with Esc bound")
+        try menu(app, "Удержание · Esc…")
+        print("PASS hold Esc and menu cancellation")
+    }
+
+    @MainActor private func exerciseCloud(_ app: DictationApp, _ history: History) async throws {
+        guard let dictionary = app.dictionary else { throw Failure("Dictionary") }
+        try dictionary.update(nil,value:"  Neovim  ")
+        try require((try? Vocabulary(directory:storage).terms) == ["Neovim"],"Saved vocabulary")
+        try require((try? dictionary.update(nil,value:"neovim")) == nil,"Duplicate word")
+        try require((try? dictionary.update(nil,value:"<term>")) == nil,"Invalid term")
+        try require((try? dictionary.update(nil,value:String(repeating:"я",count:32769))) == nil,"Budget")
+        try dictionary.update("Neovim",value:"Voice Dictation")
+        app.words = dictionary.terms
+        defaults.set(true,forKey:"hasKey")
+        defer {
+            defaults.removeObject(forKey:"hasKey")
+            defaults.removeObject(forKey:"offline")
+            transport = nil
+        }
+        let sampleFile = fixtures.appendingPathComponent("word.m4a")
+        let bytes = try Data(contentsOf:sampleFile)
+        transport = { request in
+            guard request.url?.lastPathComponent == "models",request.httpMethod == "GET",request.httpBody == nil else { throw Failure("models request") }
+            return (Data(#"{"object":"list","data":[{"id":"gpt-6-luna"},{"id":"gpt-transcribe"},{"id":"unknown"}]}"#.utf8),200)
+        }
+        app.refreshModels()
+        await app.refresh?.value
+        try require(app.choices == ["gpt-6-luna"],"Model filter")
+        app.setOffline(true)
+        app.refreshModels()
+        try require(app.refresh == nil,"Offline refresh")
+        app.setOffline(false)
+        var requests = 0
+        var status = 200
+        var valid = true
+        transport = { request in
+            requests += 1
+            let body = request.httpBody ?? Data()
+            valid = valid && request.url?.absoluteString == "https://api.openai.com/v1/audio/transcriptions"
+                && request.httpMethod == "POST" && body.range(of:bytes) != nil
+                && body.range(of:Data("keywords[]".utf8)) != nil && body.range(of:Data("Voice Dictation".utf8)) != nil
+                && body.range(of:Data("prompt".utf8)) == nil
+            if status == 0 { throw URLError(.timedOut) }
+            return (Data(#"{"text":"Synthetic result."}"#.utf8),status)
+        }
+        sample = "word"
+        insertion = nil
+        for code in [200,401,429,307,503,0,-1] {
+            status = code
+            let count = requests
+            app.setOffline(code == -1)
+            try menu(app,"Начать диктовку")
+            try require(count == requests,"No network during capture")
+            try menu(app,"Остановить и распознать")
+            await app.task?.value
+            try require(valid && requests == count + (code == -1 ? 0 : 1),"Single upload and dictionary")
+            let row = history.rows.first
+            switch code {
+            case 200: try require(row?.text == "Synthetic result." && row?.source == "gpt-transcribe","Cloud success")
+            case 401,429,307: try require(row?.text == nil,"No fallback for auth/quota/redirect")
+            default: try require(row?.text == "Молоко." && row?.source == "Parakeet Ultra","Local fallback")
+            }
+        }
+        app.setOffline(false)
+        var reads = 0
+        var contextRequests = 0
+        var totalRequests = 0
+        var matches = true
+        insertion = {
+            Insertion(hint:{ reads += 1; return CursorHint.prompt(before:"слева",after:"справа") },
+                      matches:{ matches },write:{ _ in .skipped })
+        }
+        transport = { request in
+            totalRequests += 1
+            if (request.httpBody ?? Data()).range(of:Data("слева".utf8)) != nil { contextRequests += 1 }
+            return (Data(#"{"text":"Test."}"#.utf8),200)
+        }
+        var previews = 0
+        previewSample = {
+            previews += 1
+            return CursorHint.prompt(before:"preview-only",after:"") != nil
+        }
+        app.pin(true)
+        try await Task.sleep(for:.milliseconds(350))
+        try require(previews == 0 && !app.dot.hintAvailable,"Context off by default")
+        defaults.set(true,forKey:"context")
+        app.dot.refreshPreview()
+        try await Task.sleep(for:.milliseconds(550))
+        try require(app.dot.hintAvailable && previews > 0 && reads == 0 && totalRequests == 0,
+                    "Local preview before dictation")
+        for (appearance,name) in [(NSAppearance.Name.darkAqua,"dark"),(.aqua,"light")] {
+            app.dot.panel.appearance = NSAppearance(named:appearance)
+            try await Task.sleep(for:.milliseconds(150))
+            try capture(app.dot.panel,"context-" + name)
+        }
+        app.dot.panel.appearance = nil
+        app.setOffline(true)
+        try require(!app.dot.hintAvailable,"Local mode clears brackets")
+        app.setOffline(false)
+        app.pin(false)
+        let seen = previews
+        try await Task.sleep(for:.milliseconds(350))
+        try require(!app.dot.hintAvailable && previews == seen && totalRequests == 0,"Hidden panel cancels checks")
+        previewSample = nil
+        print("PASS pinned context, both themes, hidden, disabled, no network")
+        for scenario in ["default","allowed","moved","safety","offline"] {
+            defaults.set(scenario != "default",forKey:"context")
+            app.setOffline(scenario == "offline")
+            matches = scenario != "moved"
+            app.toggle()
+            if scenario == "allowed" {
+                try await Task.sleep(for:.milliseconds(600))
+                try require(!app.dot.hintAvailable && app.dot.phase == .record,"Recording hides context")
+                try capture(app.dot.panel,"recording-context")
+            }
+            app.stop(explicit:scenario != "safety")
+            await app.task?.value
+        }
+        app.setOffline(false)
+        app.retry(history.rows[0])
+        await app.task?.value
+        try require(reads == 1 && contextRequests == 1,"Consent and live original only")
+        let long = CursorHint.prompt(before:"x"+String(repeating:"я",count:160),after:String(repeating:"z",count:80)+"🤚")
+        try require(long?.contains("‹x") == false && long?.contains("🤚") == false,"UTF16 context bounds")
+        defaults.removeObject(forKey:"context")
+        insertion = nil
+        print("PASS context default, consent, changed target, safety stop, offline, retry, UTF16 limits")
+        var options = EditSettings()
+        options.enabled = true
+        options.fast = true
+        options.decide = true
+        defaults.set(try JSONEncoder().encode(options),forKey:"editing")
+        var paths = [String]()
+        var score = 0.95
+        var editStatus = 200
+        var savedFirst = true
+        var correctPayload = true
+        transport = { request in
+            let path = request.url!.lastPathComponent
+            paths.append(path)
+            if path == "transcriptions" { return (Data(#"{"text":"First original."}"#.utf8),200) }
+            let rows = try JSONSerialization.jsonObject(with: Data(contentsOf:self.storage.appendingPathComponent("history.json"))) as? [String:Any]
+            savedFirst = savedFirst && (rows?["entries"] as? [[String:Any]])?.first?["text"] as? String == "First original."
+            if path == "decisions" {
+                if score < 0 { try await Task.sleep(for:.seconds(3)) }
+                let json = try JSONSerialization.data(withJSONObject:["answers":[["name":"leave_unchanged","type":"predicate","probability":score]]])
+                return (json,200)
+            }
+            let body = try JSONSerialization.jsonObject(with:request.httpBody!) as? [String:Any]
+            correctPayload = correctPayload && body?["store"] as? Bool == false && body?["service_tier"] as? String == "fast" && String(decoding:request.httpBody!,as:UTF8.self).contains("First original.")
+            return (Data(#"{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Edited."}]}]}"#.utf8),editStatus)
+        }
+        for probability in [0.95,0.949,-1.0] {
+            paths = []
+            score = probability
+            app.toggle()
+            app.toggle()
+            await app.task?.value
+            let skip = probability == 0.95
+            try require(paths == (skip ? ["transcriptions","decisions"] : ["transcriptions","decisions","responses"]),"Decision path")
+            try require(savedFirst && correctPayload && history.rows.first?.result == (skip ? "First original." : "Edited."),"Durable original and edit")
+        }
+        var latest = history.rows[0]
+        latest.manual = "Manual"
+        try history.save(latest)
+        paths = []
+        editStatus = 500
+        app.retry(latest,editOnly:true)
+        await app.task?.value
+        try require(paths == ["responses"] && history.rows[0].result == "Manual" && history.rows[0].processed == "Edited.","Failed reprocess preserved text")
+        editStatus = 200
+        app.retry(latest,editOnly:true)
+        await app.task?.value
+        try require(history.rows[0].prior?.first?.manual == "Manual" && correctPayload,"Version history")
+        if LocalSpeech.boostingReady {
+            let scored = await LocalSpeech.shared.scoringRuns
+            try require(scored > 0,"CTC vocabulary scoring")
+            print("PASS CTC rescoring calls=\(scored)")
+        }
+        let peaks = try Playback.waveform(history.audio(latest.id))
+        try require(peaks.0.count == 40 && Set(peaks.0).count > 1 && peaks.1 > 0,"Waveform")
+        try app.playback.select(latest,history.audio(latest.id))
+        app.playback.seek(0.5)
+        try require(app.playback.fraction == 0.5,"Seek")
+        app.playback.toggle()
+        try await Task.sleep(for:.milliseconds(180))
+        try require(app.playback.playing && app.playback.fraction > 0.5,"Audio playback")
+        app.playback.toggle()
+        try require(!app.playback.playing,"Pause")
+        app.playback.stop()
+        defaults.removeObject(forKey:"editing")
+        print("PASS durable original, Decisions 0.95/0.949/timeout, edit, manual draft, failed and successful reprocess, 40 peaks, seek")
+        try dictionary.update("Voice Dictation",value:nil)
+        app.words = dictionary.terms
+        print("PASS dictionary CRUD, mock cloud, auth, quota, redirect, 503, timeout, offline. Requests=\(requests)")
+    }
+
+    @MainActor private func checkDivider(_ window:NSWindow, at x:CGFloat) throws {
+        guard let content = window.contentView else { throw Failure("No main content") }
+        let point = NSPoint(x:x,y:content.bounds.midY)
+        guard let handle = content.hitTest(point) as? PaneDivider.Handle else {
+            throw Failure("Missing draggable divider at \(x) of \(content.bounds.width)")
+        }
+        let bounds = handle.convert(handle.bounds,to:content)
+        try require(abs(bounds.midX-x) < 1 && bounds.height >= content.bounds.height-1,"Divider geometry")
+    }
+
+    @MainActor private func exerciseDivider(_ app:DictationApp) async throws {
+        let home = app.home!
+        app.openHistory()
+        home.setContentSize(NSSize(width:1000,height:600))
+        home.appearance = NSAppearance(named:.darkAqua)
+        try await Task.sleep(for:.milliseconds(450))
+        let width = home.contentView!.bounds.width
+        let first = (width * 0.43).rounded()
+        let last = width - 380
+        let saved = (width * 0.32).rounded()
+        func mouse(_ type:NSEvent.EventType, _ x:CGFloat, clicks:Int = 1) throws {
+            guard let event = NSEvent.mouseEvent(with:type,location:NSPoint(x:x,y:300),
+                modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                windowNumber:home.windowNumber,context:nil,eventNumber:0,clickCount:clicks,pressure:1)
+                else { throw Failure("Divider event") }
+            NSApp.sendEvent(event)
+        }
+        func drag(from x:CGFloat, to y:CGFloat, expected:CGFloat) async throws {
+            try checkDivider(home,at:x)
+            // Grab off center, then move past the original hit area.
+            try mouse(.leftMouseDown,x+4)
+            try mouse(.leftMouseDragged,y+4)
+            try await Task.sleep(for:.milliseconds(200))
+            let live = app.dictationFraction
+            try mouse(.leftMouseUp,y+4)
+            try require(abs(live * width - expected) < 1,"Live split expected \(expected), actual \(live) key=\(home.isKeyWindow)")
+            try await Task.sleep(for:.milliseconds(100))
+            try checkDivider(home,at:expected)
+        }
+        try await drag(from:first,to:100,expected:280)
+        try capture(home,"split-history")
+        try await drag(from:280,to:width-100,expected:last)
+        try capture(home,"split-dictation")
+        try mouse(.leftMouseDown,last,clicks:2)
+        try mouse(.leftMouseUp,last,clicks:2)
+        try await Task.sleep(for:.milliseconds(150))
+        try await drag(from:first,to:saved,expected:saved)
+        app.openPreferences()
+        try await Task.sleep(for:.milliseconds(180))
+        try checkDivider(home,at:(home.contentView!.bounds.width * saved / width).rounded())
+        try capture(home,"split-settings")
+        app.openHistory()
+        for testWidth:CGFloat in [760,550,1000] {
+            for _ in 0..<4 {
+                home.setContentSize(NSSize(width:testWidth,height:600))
+                try await Task.sleep(for:.milliseconds(180))
+                if home.contentView!.bounds.width == testWidth { break }
+            }
+            try require(home.contentView!.bounds.width == testWidth,"Test window resized externally")
+            if testWidth >= 760 { try checkDivider(home,at:max(280,(testWidth * saved / width).rounded())) }
+            else { try require(!(home.contentView?.hitTest(NSPoint(x:280,y:300)) is PaneDivider.Handle),"Compact divider") }
+        }
+        print("PASS divider drag \(first) → 280 → \(last), double-click reset, \(saved), settings and compact resize")
+    }
+
+    @MainActor private func exercise(_ app: DictationApp, _ history: History) async throws {
+        let window = app.settings
+        if !AXIsProcessTrusted() { try require(Editor.capture() == nil, "Untrusted AX") }
+        try require(app.keys[.hold]?.shortcut == nil && app.detail == .preferences && app.home.isVisible && NSApp.activationPolicy() == .regular, "First run")
+        try capture(app.home, "welcome")
+        let tempKey = UUID().uuidString
+        do {
+            try app.vault.save(tempKey)
+            defer { try? app.vault.remove() }
+            let saved = try app.vault.read()
+            try require(saved == tempKey,"Keychain roundtrip")
+            try app.vault.remove()
+            let deleted = try app.vault.read()
+            try require(deleted == nil,"Keychain removal")
+            print("PASS random Keychain save/read/remove")
+        } catch let error as Failure { throw error }
+        catch { print("SKIP isolated Keychain") }
+        app.finishIntro()
+        try require(app.detail == nil && !app.firstLaunch,"Finish inline introduction")
+        app.openPreferences()
+        app.candidate = UUID().uuidString
+        app.home.performClose(nil)
+        try require(!app.home.isVisible && app.candidate.isEmpty, "Close clears unsaved key")
+        _ = app.applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        try require(app.home.isVisible && app.applicationDockMenu(NSApp)?.items.isEmpty == false, "Dock reopen")
+        app.openHistory()
+        try require(app.detail == nil && !app.dot.panel.isVisible, "History exits preferences")
+        app.pin(true)
+        try require(app.dot.panel.isVisible && !app.dot.panel.canBecomeKey, "Pinned nonactivating")
+        app.dot.main.performClick(nil)
+        try require(app.recording != nil, "Start from panel")
+        app.dot.main.menu!.performActionForItem(at:app.dot.main.menu!.index(of:app.dot.cancelItem))
+        try require(app.active == nil, "Cancel from panel")
+        app.pin(false)
+        try menu(app, "Удержание · Назначить…")
+        try require(window.isVisible, "Shortcut window")
+        try capture(window, "01-setup")
+        try configure(window, kVK_ANSI_K, "k")
+        try require(app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_K), "Shortcut K")
+        let old = app.holdID
+        try await checkShortcutChoices(app)
+        window.change.performClick(nil)
+        try configure(window, kVK_ANSI_J, "j")
+        try require(app.holdID != old && app.keys[.hold]?.shortcut.code == UInt32(kVK_ANSI_J), "Replace")
+        try await press(app.holdID)
+        try require(window.feedback.stringValue.contains("работает") && app.active == nil, "Shortcut test")
+        try capture(window, "02-shortcut")
+        window.close()
+        try await press(old)
+        try require(app.active == nil, "Old shortcut")
+        print("PASS shortcut replacement, settings test, stale event")
+        let holdID = app.holdID
+        app.swapShortcuts()
+        try require(app.keys[.hold] == nil && app.keys[.press]?.id == holdID,"Change mode without rebinding")
+        app.swapShortcuts()
+        try menu(app,"Нажатие · Назначить…")
+        try configure(window,kVK_ANSI_K,"k")
+        guard let toggleID = app.keys[.press]?.id else { throw Failure("Assign toggle") }
+        try await press(toggleID)
+        try require(window.feedback.stringValue.contains("работает") && app.active == nil,"Test toggle without recording")
+        try capture(window,"toggle-shortcut")
+        window.close()
+        try require(app.register(app.keys[.hold]!.shortcut,mode:.press) == OSStatus(eventHotKeyExistsErr)
+                    && app.keys[.press]?.id == toggleID && app.holdID == holdID,"Reject duplicate without loss")
+        app.swapShortcuts()
+        try require(app.holdID == toggleID && app.keys[.press]?.id == holdID,"Swap modes")
+        app.swapShortcuts()
+        try await hold(app)
+        try await press(toggleID)
+        try require(app.recordingWhileHeld,"Toggle cannot take over held session")
+        try await press(.max)
+        try await release(app)
+        try require(app.active == nil,"Cancel hold with both modes")
+        print("PASS assign, move, swap, duplicate protection, isolated hold and toggle")
+
+        try await hold(app)
+        try require(app.recording != nil && app.target == nil, "Hotkey start")
+        try require(app.dot.panel.frame.size == NSSize(width:68,height:68) && app.dot.panel.contentView?.subviews.count == 1 && app.dot.main.subviews.contains(where:{$0 is CurrentView}), "Compact recording bar")
+        let began = ContinuousClock.now
+        for frame in 0..<45 {
+            try await Task.sleep(until:began.advanced(by:.milliseconds(frame*80)),clock:.continuous)
+            try capture(app.dot.panel,String(format:"panel-%03d",frame))
+        }
+        try capture(app.home,"recording-home")
+        try capture(app.dot.panel, "03-recording")
+        var start = ProcessInfo.processInfo.systemUptime
+        try await release(app)
+        try require(app.task != nil && app.actions?.items.first?.isEnabled == false, "Recognition state")
+        try capture(app.dot.panel, "04-local")
+        try capture(app.dot.panel, "panel-045")
+        let frames = Task { @MainActor in
+            var frame = 46
+            while app.active != nil && frame < 250 {
+                try await Task.sleep(for:.milliseconds(80))
+                try capture(app.dot.panel,String(format:"panel-%03d",frame))
+                frame += 1
+            }
+            return frame
+        }
+        try await press(app.holdID)
+        let english = try await waitForResult(app, since: start)
+        let last = try await frames.value
+        for frame in last..<(last+18) {
+            try await Task.sleep(for:.milliseconds(80))
+            try capture(app.dot.panel,String(format:"panel-%03d",frame))
+        }
+        let reference = try String(contentsOf: fixtures.appendingPathComponent("source/samples/en/en_US/lessac/medium/sample.txt"), encoding: .utf8)
+        try require(english == reference.trimmingCharacters(in: .whitespacesAndNewlines) && history.rows.count == 1, "EN")
+        try require(!app.dot.copyItem.isHidden && app.copyID == history.rows.first?.id, "Copy fallback")
+        try capture(app.dot.panel, "05-result")
+        app.dot.main.menu!.performActionForItem(at:app.dot.main.menu!.index(of:app.dot.copyItem))
+        try require(pasteboard.string(forType: .string) == english, "Private pasteboard")
+        try capture(app.dot.panel, "06-copy")
+        print("PASS menu, busy, exact English, explicit private copy")
+
+        sample = "ru"
+        try await hold(app)
+        try require(app.recording != nil, "Held key")
+        start = ProcessInfo.processInfo.systemUptime
+        try await release(app)
+        let russian = try await waitForResult(app, since: start)
+        try require(russian.hasPrefix("Радуга"), "RU")
+        try capture(app.dot.panel, "07-russian")
+        app.expanded = Set(history.rows.map(\.id))
+        print("Displays=\(NSScreen.screens.count)")
+        app.home.toggleFullScreen(nil)
+        try await Task.sleep(for:.milliseconds(1500))
+        if app.home.styleMask.contains(.fullScreen) {
+            try capture(app.home,"fullscreen")
+            print("PASS full screen")
+            app.home.toggleFullScreen(nil)
+            try await Task.sleep(for:.milliseconds(1500))
+        } else { print("SKIP full screen") }
+        for (size, appearance, name) in [(NSSize(width:930,height:590), NSAppearance.Name.aqua, "wide"),
+                                         (NSSize(width:430,height:550), .darkAqua, "compact")] {
+            app.home.appearance = NSAppearance(named: appearance)
+            app.home.setContentSize(size)
+            app.pane = name == "compact" ? 1 : 0
+            try await Task.sleep(for: .milliseconds(350))
+            try capture(app.home, name)
+        }
+
+        let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 100))
+        let other = NSTextView()
+        field.string = "Купить  сегодня"
+        let caret = NSRange(location: 7, length: 0)
+        field.setSelectedRange(caret)
+        var focus = field
+        var writes = 0
+        insertion = {
+            Insertion(insideText: true, matches: { focus === field && field.selectedRange() == caret }, write: { text in
+                writes += 1
+                field.insertText(text, replacementRange: field.selectedRange())
+                return .confirmed
+            })
+        }
+        defer { insertion = nil }
+        let once = insertion!()!
+        try require(once.insert("молоко") == .confirmed && once.insert("молоко") == .skipped
+                    && field.string == "Купить молоко сегодня" && writes == 1, "Single insertion")
+        field.string = "Купить  сегодня"
+        field.setSelectedRange(caret)
+        let ambiguous = Insertion(matches: { true }, write: { _ in .uncertain })
+        try require(ambiguous.insert("x") == .uncertain && ambiguous.insert("x") == .skipped, "Ambiguous")
+        sample = "word"
+        try menu(app, "Начать диктовку")
+        guard let target = app.target else { throw Failure("Target") }
+        // Wait until the polling timer observes the change, even during a busy layout pass.
+        func waitForInvalidation(_ original: Insertion) async throws {
+            for _ in 0..<40 {
+                if !original.valid { return }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            throw Failure("Target was not invalidated")
+        }
+        focus = other
+        try await waitForInvalidation(target)
+        focus = field
+        start = ProcessInfo.processInfo.systemUptime
+        try menu(app, "Остановить и распознать")
+        let word = try await waitForResult(app, since: start)
+        try require(writes == 1 && field.string == "Купить  сегодня" && other.string.isEmpty
+                    && target.insert(word) == .skipped, "Changed field")
+        try capture(app.dot.panel, "08-word")
+        let moved = insertion!()!
+        field.setSelectedRange(NSRange(location: 2, length: 0))
+        moved.validate()
+        field.setSelectedRange(caret)
+        try require(moved.insert(word) == .skipped, "Moved caret")
+        try require(insertion!()!.insert(russian + " <unk>") == .skipped, "Unknown token")
+        let editor = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 430, height: 96),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        editor.isReleasedWhenClosed = false
+        editor.title = "Voice Dictation · тестовое поле AppKit"
+        editor.contentView = field
+        field.textContainerInset = NSSize(width: 20, height: 27)
+        field.font = .systemFont(ofSize: 24)
+        field.backgroundColor = NSColor(red: 0.15, green: 0.10, blue: 0.22, alpha: 1)
+        field.textColor = .white
+        editor.center()
+        editor.orderFrontRegardless()
+        defer { editor.close() }
+        field.setSelectedRange(caret)
+        try capture(editor, "10-field-before")
+        try menu(app, "Одно слово внутри текста — со строчной и без точки")
+        try await hold(app)
+        try require(field.string == "Купить  сегодня" && writes == 1, "No write while held")
+        start = ProcessInfo.processInfo.systemUptime
+        try await release(app)
+        let raw = try await waitForResult(app, since: start)
+        try require(raw == word && field.string == "Купить молоко сегодня" && writes == 2,
+                    "Local word from Parakeet inside isolated field")
+        try capture(editor, "11-field-after")
+        try require(app.dot.phase == .inserted,"Confirmed insertion phase")
+        try await Task.sleep(for:.milliseconds(550))
+        try capture(app.dot.panel,"confirmed")
+        let originalInsertion = insertion
+        insertion = { Insertion(matches:{true},write:{ _ in .uncertain }) }
+        try await hold(app)
+        try await release(app)
+        await app.task?.value
+        try require(app.dot.phase == .notice && app.copyID != nil &&
+                    app.dot.status == InsertionIssue.verification.description, "Unverified is not an error")
+        try await Task.sleep(for:.milliseconds(550))
+        try capture(app.dot.panel,"unconfirmed")
+        insertion = originalInsertion
+        print("PASS confirmed and unconfirmed insertion feedback")
+        print("PASS Parakeet to isolated NSTextView, preserved raw transcript")
+        print("PASS NSTextView literal, uncertain, switch and return, caret")
+
+        try await hold(app)
+        guard let id = app.active?.id, app.escape != nil else { throw Failure("Esc registration") }
+        try await press(.max)
+        try require(app.active == nil && !FileManager.default.fileExists(atPath: history.audio(id).path), "Esc")
+        try capture(app.dot.panel, "09-cancel")
+        try menu(app, "Начать диктовку")
+        let manual = app.active?.id
+        try await changeKey(app.holdID,down:false)
+        try await press(app.holdID)
+        try require(app.active?.id == manual && app.recording != nil && !app.recordingWhileHeld,"Stale release must not stop manual recording")
+        print("PASS push-to-talk, repeat ignored, release after Esc, independent click recording")
+        try menu(app, "Остановить и распознать")
+        guard let pending = app.task else { throw Failure("Pending") }
+        try menu(app, "Отменить диктовку")
+        await pending.value
+        try require(history.rows.first?.text == nil && writes == 2 && app.active == nil, "Late write")
+        print("PASS Esc discard, cancel after stop, no late write")
+        try require(defaults.bool(forKey:"replaceSelection"),"Replacement enabled by default")
+        let sentence = "До 🙂 слова после"
+        let selection = (sentence as NSString).range(of:"🙂 слова")
+        field.string = sentence
+        field.setSelectedRange(selection)
+        insertion = {
+            let range = field.selectedRange()
+            guard Editor.safeRange(CFRange(location:range.location,length:range.length),
+                    length:field.string.utf16.count,allowReplacement:app.defaults.bool(forKey:"replaceSelection")) else { return nil }
+            return Insertion(matches: { focus === field && field.selectedRange() == range }, write: { text in
+                writes += 1
+                field.insertText(text, replacementRange:range)
+                return .confirmed
+            })
+        }
+        defaults.set(false,forKey:"replaceSelection")
+        try require(insertion?() == nil,"Replacement disabled")
+        defaults.set(true,forKey:"replaceSelection")
+        try await hold(app)
+        guard let selectedTarget = app.target else { throw Failure("Selection capture") }
+        field.setSelectedRange(NSRange(location:selection.location,length:2))
+        try await waitForInvalidation(selectedTarget)
+        field.setSelectedRange(selection)
+        try await release(app)
+        await app.task?.value
+        try require(writes == 2 && field.string == sentence,"Changed selection and return")
+        try await hold(app)
+        try require(field.string == sentence && writes == 2,"Selection intact until release")
+        try capture(editor,"12-selected")
+        try await release(app)
+        await app.task?.value
+        try require(field.string == "До " + word + " после" && writes == 3,"Replace only the selected UTF-16 range")
+        try capture(editor,"13-replaced")
+        print("PASS held key replaces unchanged selection once, skips changed selection and opt-out")
+        insertion = nil
+        try await changeKey(toggleID,down:true)
+        try await changeKey(toggleID,down:true)
+        try await changeKey(toggleID,down:false)
+        try require(app.recordingByPress && app.task == nil,"Toggle ignores repeat and release")
+        try await press(holdID)
+        try require(app.recordingByPress,"Hold cannot stop toggle")
+        try await press(toggleID)
+        await app.task?.value
+        try require(app.active == nil && history.rows.first?.text == "Молоко.","Second press transcribes")
+        try await press(toggleID)
+        try await press(.max)
+        try require(app.active == nil,"Toggle cancel")
+        print("PASS toggle press/release, repeat ignored, independent keys, stop, Parakeet, Esc")
+        try await exerciseCloud(app,history)
+        let stats = Statistics(history.rows)
+        try require(stats.count == history.rows.count && stats.total > 0 && stats.edited >= 2 && stats.topModel == "gpt-6-luna","Stats")
+        try require(Statistics.times(Array(1...10)).hasPrefix("6 / 9") && Statistics.times([1]).contains("—"),"P90")
+        try app.diagnostics?.export(to:output.appendingPathComponent("report.zip"))
+        let home = app.home!
+        app.secondary = 2
+        app.pane = 2
+        app.draft = "Neovim"
+        for (size,suffix) in [(NSSize(width:1120,height:685),""),(NSSize(width:375,height:445),"-compact")] {
+            home.setContentSize(size)
+            try menu(app,"Статистика")
+            try await Task.sleep(for:.milliseconds(320))
+            try require(app.detail == .statistics && app.home === home && home.isVisible,"Inline statistics")
+            try capture(home,"statistics"+suffix)
+            app.openPreferences()
+            try await Task.sleep(for:.milliseconds(320))
+            try require(app.detail == .preferences && app.home === home && home.isVisible,"Inline preferences")
+            try capture(home,"settings"+suffix)
+            app.candidate = UUID().uuidString
+            app.statistics()
+            try require(app.candidate.isEmpty,"No key draft after switching")
+            app.showDetail(nil)
+            try require(app.secondary == 2 && app.pane == 2 && app.draft == "Neovim","Restore vocabulary")
+        }
+        app.draft = ""
+        app.pane = 1
+        print("PASS inline settings and statistics, wide and compact, draft and navigation")
+        app.message = ""
+        Language.russian = false
+        app.home.setContentSize(NSSize(width:930,height:590))
+        app.home.appearance = NSAppearance(named:.aqua)
+        app.secondary = 1
+        app.expanded = [history.rows[0].id]
+        try await Task.sleep(for:.milliseconds(500))
+        try capture(app.home,"english")
+        Language.russian = true
+        app.rebuildMenu()
+        print("PASS statistics, P90, ZIP export, English view")
+        try await exerciseDivider(app)
+        denied = true
+        final class AlertCheck: @unchecked Sendable { var visible = false }
+        let alert = AlertCheck()
+        let closer = Timer(timeInterval: 0.3, repeats: false) { _ in
+            alert.visible = NSApp.modalWindow != nil
+            NSApp.abortModal()
+        }
+        RunLoop.main.add(closer, forMode: .modalPanel)
+        try menu(app, "Начать диктовку")
+        try require(alert.visible && app.active == nil, "Denied microphone")
+        print("PASS simulated microphone denial")
+    }
+}

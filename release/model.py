@@ -5,7 +5,9 @@ import re
 MAX_CODE = 2_100_000_000
 # Native libraries stay page-aligned and uncompressed inside APKs.
 MAX_APK_BYTES = 140_000_000
-REPOSITORY = 'IlyasYOY/android-voice-dictation'
+REPOSITORY = 'IlyasYOY/voice-dictation'
+# The migration commit runs under the old name before the GitHub rename.
+REPOSITORY_NAMES = (REPOSITORY, 'IlyasYOY/android-voice-dictation')
 REPOSITORY_ID = '1438924211'
 OWNER_ID = '18665585'
 
@@ -35,9 +37,16 @@ def patch(value):
     return f'{major}.{minor}.{number + 1}'
 
 
+def repository(env):
+    name = env.get('GITHUB_REPOSITORY')
+    require(name in REPOSITORY_NAMES and env.get('VD_REPOSITORY_ID') == REPOSITORY_ID
+            and env.get('VD_OWNER_ID') == OWNER_ID, 'Only the canonical repository is trusted')
+    return name
+
+
 def authorize(env, mode):
-    require(env.get('GITHUB_REPOSITORY') == REPOSITORY and env.get('VD_REPOSITORY_ID') == REPOSITORY_ID
-            and env.get('VD_OWNER_ID') == OWNER_ID and env.get('GITHUB_REF') == 'refs/heads/main', 'Only the canonical repository main workflow is trusted')
+    repository(env)
+    require(env.get('GITHUB_REF') == 'refs/heads/main', 'Only the main workflow is trusted')
     event = env.get('GITHUB_EVENT_NAME')
     require(event in ('push', 'schedule', 'workflow_dispatch'), 'Unsupported event')
     require(mode in ('reconcile', 'pr', 'restore-main', 'initialize'), 'Unsupported operation')

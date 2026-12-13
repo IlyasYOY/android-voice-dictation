@@ -4,9 +4,16 @@ Small, focused pull requests are easiest to review. Explain the user-visible pro
 
 ## Build and test
 
+### macOS
+
+From the repository root on Apple Silicon, run `bash macos/build-local.sh` for the app or `bash macos/check.sh` for the complete development ZIP and offline checks. The first run fetches pinned FluidAudio source. See [Mac setup](macos/README.md) for Swift, JDK and Kotlin requirements and optional local tests. Run interactive checks only in a dedicated session with synthetic data. Never modify OS privacy grants from tests.
+
+### Android
+
 Use JDK **17 or 21**, Python **3**, the committed Gradle **8.13** wrapper, Android API **36** and Build Tools **35.0.0**. Versions and checksums are in [the toolchain guide](docs/toolchain.md). Android Studio can use a locally installed SDK; keep `local.properties` untracked. On Unix:
 
 ```sh
+cd android
 export ANDROID_HOME=/absolute/path/to/android-sdk
 bash scripts/doctor.sh
 bash scripts/check.sh
@@ -35,4 +42,4 @@ Screenshots should show the actual app with disposable synthetic content; label 
 
 Use a separate branch and explain what changed, why and how it was tested. Include migration/compatibility risks and any unrun checks. Keep commits attributable without publishing a personal email unless you intend it to be public; GitHub's noreply identity can be configured locally. Do not post private ChatGPT/Space links in repository discussions.
 
-The repository's Android workflow checks PRs with read-only contents permission. The separate fixture and debug endpoints are development tools, not release features. Signing keys and release publication are maintainer-only manual operations; do not add secrets or enable the old signing proposal as part of a contribution. For vulnerabilities, follow [SECURITY.md](SECURITY.md) instead of posting exploit details publicly.
+Both clients build on each PR with read-only contents permission. The required job names are `Build, lint and unit tests` and `macOS build and tests`. The separate fixture and debug endpoints are development tools, not release features. A separate [protected APK worker](docs/signed-releases.md) handles Android distribution. Never add keys or grant signing access to a PR build. For vulnerabilities, follow [SECURITY.md](SECURITY.md) instead of posting exploit details publicly.

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>VoiceDictation</string>
+<key>CFBundleIdentifier</key><string>io.github.ilyasyoy.voicedictation.mac</string>
+<key>CFBundleName</key><string>Voice Dictation</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleDisplayName</key><string>Voice Dictation</string>
+<key>CFBundleLocalizations</key><array><string>ru</string><string>en</string></array>
+<key>NSMicrophoneUsageDescription</key><string>Voice Dictation records only after you start a dictation.</string>
+</dict></plist>

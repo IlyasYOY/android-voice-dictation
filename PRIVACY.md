@@ -1,6 +1,18 @@
 # Privacy and data flow
 
-Applies to the Android app. This describes the shipped code, not a promise about a phone's OS, a document provider, another app or OpenAI's account-specific policies. No separate project account or developer-operated transcription server is required. You supply your own OpenAI API key.
+Voice Dictation has separate Android and macOS clients. Neither synchronizes history or credentials with the other.
+
+## macOS
+
+- **Local files.** Recordings, transcripts, edits, vocabulary and diagnostics live on this Mac. The app keeps the existing Application Support directory named `Klyaksa Prototype` for compatibility. History defaults to 100 entries. Saving a new recording prunes old entries over the limit. Temporary PCM files support crash recovery. The app does not separately encrypt these files. Backups and exported files may outlive deletion.
+- **Credentials and requests.** The personal OpenAI key is stored in Keychain. With cloud recognition enabled, stopping a recording or requesting a retry can upload the audio and vocabulary. The optional editing check sends the transcript. Editing sends the original text and editing instructions. Model refresh contacts OpenAI. A request can incur charges even after cancellation or local fallback. Only on Mac disables OpenAI requests while preserving the key. Explicit downloads of Parakeet Ultra and the optional CTC vocabulary model contact their host. FluidAudio uses a shared local model cache.
+- **Editor access.** Optional Accessibility access lets the app identify and recheck a supported focused field. With cloud recognition, a saved key and text context enabled (off by default), the visible pinned control checks nearby text locally while idle. Brackets mean context is available. An explicit cloud stop can send a fresh excerpt of up to 160 UTF-16 units before and 80 after the caret. History replay, local recognition, selections and the browser address bar omit context. Context is not saved.
+- **Insertion.** The app can replace an unchanged selection if allowed. Direct insertion uses Accessibility. Automatic mode uses temporary paste in Chrome and ChatGPT. The app holds restorable clipboard data in memory and restores it unless another copy intervenes. Clipboard history and sync can retain the transcript. Verification may compare up to 4,096 UTF-16 units of inserted text locally. An uncertain result is never automatically pasted again. See [Mac behavior](macos/README.md).
+- **Diagnostics.** Export is manual. Review any archive before sharing and keep screenshots, personal dictation and API keys out of public reports.
+
+## Android
+
+The remaining sections describe the Android app. This describes the shipped code, not a promise about a phone's OS, a document provider, another app or OpenAI's account-specific policies. No separate project account or developer-operated transcription server is required. You supply your own OpenAI API key.
 
 ## What stays on your device
 

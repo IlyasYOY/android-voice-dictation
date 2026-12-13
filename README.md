@@ -1,77 +1,52 @@
-# Android Voice Dictation
+# Voice Dictation
 
-Record speech on Android, transcribe it with your own OpenAI API key, and optionally edit the recognised text with a second model and your prompt. Use the same organic dictation control in the app and beside the keyboard in other apps.
+[![Android checks](https://github.com/IlyasYOY/voice-dictation/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/IlyasYOY/voice-dictation/actions/workflows/android.yml)
+[![macOS checks](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml/badge.svg?branch=main)](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml)
 
-Android **8.0+ (API 26)** for recording, history and in-app transcription. Automatic insertion from the optional floating control requires **Android 13+ (API 33)** and a supported focused text editor. Kotlin, Jetpack Compose and Material 3; English and Russian interface; adaptive phone/foldable history layout.
+Dictate into a supported text field or keep a voice note for later. Both native apps record locally and offer on-device transcription with Parakeet Ultra. Add your own OpenAI API key for cloud transcription and optional editing. You can always return to the original recording and transcript.
 
-## What it does
+<table>
+<tr><th>Android</th><th>macOS</th></tr>
+<tr>
+<td><img src="docs/images/dictation-light.png" alt="Android dictation screen" width="172"></td>
+<td><img src="docs/images/macos-history.png" alt="Mac dictation control beside the history and transcript editor" width="560"></td>
+</tr>
+</table>
 
-- A tap starts local recording immediately. Stop ends the microphone capture and makes one file-transcription request when a usable key is available.
-- Audio, recognised text and optional processed text stay in a shared history. Play and seek through saved audio, copy either text version, or explicitly retry/reprocess. Retrying history never inserts into an old field.
-- Open **Statistics** from the top left to review counts, word totals and recognition/editing times for up to 100 saved dictations. Dictation speed compares recognized and final word counts over the same saved audio duration; unedited results use the original text. Older results count toward word totals and speed when audio duration is known; recognition and editing timings appear as new results are measured.
-- Optional text post-processing uses a model dropdown and editable prompt in settings. It is a separate request and can incur additional API charges. The original text is saved first; a second-stage failure keeps it recoverable.
-- The floating control uses the same tap/hold interaction. It inserts at most once into the original eligible editor, otherwise text remains available for Copy. It does not press Send or replace an entire field.
-- Vocabulary terms accompany explicit transcription requests. The Android 13+ floating control can use a short excerpt around the original cursor as an optional cloud recognition hint. Brackets mean context is available, not that it has been sent. Manually exported diagnostic ZIPs contain fixed event codes, not dictated text or credentials.
+[Capture details](docs/images/README.md) · The Mac history uses synthetic data and simulated cloud responses.
 
-There is no live audio streaming mode, automatic network retry, developer-operated transcription server or bundled API key. For offline recognition, download Parakeet Ultra once in Settings (about 671 MB, 64-bit Android). The app uses it when there is no network, OpenAI transcription is unavailable, or there is no configured key. The history phone icon marks on-device results. Choose **Transcribe with OpenAI** on a local result to explicitly send that same audio; failure keeps the local result.
+## Get started
 
-Choose **Settings → Recognition → Offline** to use only the on-device model. In Offline mode, the app never requests OpenAI for transcription, editing, history replay or model refresh. It keeps the key and cloud settings so switching back is reversible. If Parakeet Ultra is not installed, recording still works and the audio stays in history until you retry; the model download is explicit.
+**[Android](android/README.md)** · Download `voice-dictation.apk` from [Releases](https://github.com/IlyasYOY/voice-dictation/releases/latest). Check the SHA-256 and signing certificate against the release metadata. Install the APK, allow microphone access and tap the dictation control to start and stop. Back up anything you need before changing signing identities. Uninstalling deletes local data.
 
-## Screenshots
+**[macOS](macos/README.md)** · On Apple Silicon, build from source or download the development ZIP from a successful [macOS checks run on main](https://github.com/IlyasYOY/voice-dictation/actions/workflows/macos.yml?query=branch%3Amain). Extract the archive and open Voice Dictation.app. This build is ad hoc signed and has no Apple notarization. macOS may block a downloaded build. You can build locally instead. Set a shortcut in Settings and grant Accessibility only if you want automatic insertion.
 
-Real 0.19.2 app captures. Main dictation was captured on API 28 from the accepted signed build; history and settings were recaptured on API 28 with synthetic local test data/responses on 2026-11-10. They do not demonstrate a paid API request or universal cross-app compatibility.
+For offline use, download the model in Settings and select **Offline** on Android or **Only on Mac** on macOS. A model download needs a connection. With cloud recognition enabled, audio and vocabulary can leave your device when you stop. Optional editing may incur additional API charges. See [Privacy](PRIVACY.md) before dictating sensitive material.
 
-| Dictation | History |
-| --- | --- |
-| ![Idle dictation control in the light theme](docs/images/dictation-light.png) | ![History with separate recognised and processed text versions](docs/images/history-light.png) |
-| ![History in the dark theme](docs/images/history-dark.png) | ![Text post-processing model dropdown using predefined test choices](docs/images/text-models.png) |
+## Compare the clients
 
-## Install and start
+| | Android | macOS |
+|---|---|---|
+| Requirements | Android 8+, 64-bit for Parakeet | macOS 14+, Apple Silicon |
+| Native UI | Kotlin, Jetpack Compose | Swift, AppKit and SwiftUI |
+| Record anywhere | Floating control beside the keyboard | Hold or toggle shortcuts, pinnable floating control, optional menu bar panel |
+| Insert text | Android 13+, eligible input connection and collapsed caret | Accessibility or temporary paste with clipboard restoration, optional replacement of unchanged selection |
+| Local recognition | Parakeet Ultra via sherpa-onnx | Parakeet Ultra via FluidAudio and Core ML |
+| Cloud | OpenAI transcription and optional editing | OpenAI transcription and optional editing |
+| Library | Playback, history, vocabulary and statistics | Playback, history, vocabulary and statistics |
+| Desktop or home screen | Three launcher widgets | Dock and optional menu bar controls |
 
-No tagged GitHub Release is published at this preparation snapshot. [Releases](https://github.com/IlyasYOY/android-voice-dictation/releases) is the future maintainer distribution location; do not assume an APK is available there yet. CI debug APKs and the separate fixture are development artifacts, not verified maintainer releases. To build locally, see below. Maintainers use [manual release preparation](docs/manual-release.md); the [signed release worker](docs/signed-releases.md) is prepared but disabled until owner setup and acceptance.
+History, credentials and preferences stay separate on each device. Insertion depends on the editor. If the target changes, find the result in History. Neither client presses Send.
 
-Maintainer: [IlyasYOY](https://github.com/IlyasYOY). The owner chose to create a new release identity locally; see [the Mac key script and reinstall/data-loss precautions](docs/signing-key.md). This preparation does not change an installed app's certificate or guarantee a developer-name display in Android.
+## Build and test
 
-When a reviewed APK is provided:
+From the repository root, run the command for your platform.
 
-1. Check its source/version, SHA-256 and signing certificate against the maintainer's verification information. Install only the app APK, not the test fixture. Android may require you to allow installation from the browser/file manager you chose.
-2. For an update, install over the existing app with the same signing identity; do not uninstall first if you want to retain app-private data. A build signed with another developer's key cannot update your current installation. The existing sideload identity has a legacy Android Debug subject; a Play Store signing/migration plan is not configured.
-3. On first launch, save your own OpenAI API key, or choose **Not now** to record offline. Grant microphone access when recording. The key is encrypted locally; it is not supplied by this repository.
-4. Tap the blob to record; tap again to stop. Hold it for the existing contextual actions, including cancellation. Open history to play/copy/retry; use settings for vocabulary, text processing, billing and diagnostic export.
-5. To use the floating control, complete its disclosure/setup and explicitly enable Accessibility plus the required recording/notification permissions. It appears beside the visible keyboard for eligible fields. Revoke its Accessibility access in Android settings when no longer wanted.
+| Client | Command | Prerequisites |
+|---|---|---|
+| [Android](android/README.md#build-and-contribute) | `bash android/scripts/check.sh` | JDK 17 or 21, Python 3, SDK 36, Build Tools 35.0.0 |
+| [macOS](macos/README.md) | `bash macos/check.sh` | Swift 6.2+, macOS SDK, JDK 17 and Kotlin compiler |
 
-## OpenAI API and local data
+The workflows run independently on pull requests and pushes to main. Android CI uploads a debug APK. macOS CI verifies the unpacked app and uploads a development ZIP. No personal key, microphone or paid API request is needed. See [Contributing](CONTRIBUTING.md) for device tests and [APK releases](docs/signed-releases.md) for distribution.
 
-File transcription uses [`gpt-transcribe`](https://developers.openai.com/api/docs/models/gpt-transcribe) at `/v1/audio/transcriptions`, sending the M4A file and saved vocabulary terms. Optional post-processing uses `/v1/responses`, the original transcript and editing prompt, with `store:false`; its default text model is [`gpt-6-luna`](https://developers.openai.com/api/docs/models/gpt-6-luna). Model refresh is an explicit `/v1/models` request, filtered to the app's known text choices. Model access and quota depend on your API account; a selection is not silently substituted if unavailable.
-
-API usage follows your account's API billing/credits. A ChatGPT subscription alone does not establish this key's available API quota. The Billing button opens the official site externally and does not pass the key in the URL. Review current provider pricing/data controls before sending sensitive material; `store:false` does not guarantee zero provider retention.
-
-Read [PRIVACY.md](PRIVACY.md) for local storage, upload triggers, provider boundaries, Accessibility, clipboard, screenshots, backups and diagnostics. Recordings/text are app-private but are **not separately encrypted by the app**. History keeps the newest recordings (100 by default). When a new recording is saved at the limit, the oldest entries are removed from local history, including their audio and text. The API key, history and exported diagnostics have different lifetimes.
-
-## Android and compatibility limits
-
-- Floating insertion is supported only on API 33+ and editors that provide a usable input connection and caret metadata. Older versions and unsupported fields use Copy. Rich editors and OEM keyboards vary; the app's fixtures do not certify every app/device.
-- Changing focus/caret, hiding the keyboard, cancellation or locking prevents a later insertion into a new target. Selected text, active keyboard composition, password/numeric/payment and other excluded fields are deliberately restricted.
-- The floating overlay requests an awake screen while recording/processing. Manual power-off still works; continued recording/transcription while locked is not guaranteed. OEM service/battery restrictions can still matter.
-- Application capture limits are 30 minutes and a guarded 20 MB local file cap; upload validation allows at most 24 MB. These are app limits, not promises about provider quotas or account entitlement.
-- Failed/interrupted operations remain recoverable for explicit retry. A request may already have reached the provider when cancelled or timed out; cancellation cannot retract it or guarantee no charge.
-- No background clipboard watcher, Send automation or automatic replay of uncertain text insertion is used. Copy still exposes the selected text to Android's clipboard and eligible clipboard consumers.
-
-See [editor compatibility](docs/editor-insertion.md), [floating contract](docs/floating-contract.md), [post-processing](docs/text-postprocessing.md), [history/storage](docs/durable-recordings.md) and [diagnostics](docs/diagnostics.md).
-
-## Build and contribute
-
-Use JDK **17 or 21**, Python **3**, Android API **36**, Build Tools **35.0.0**, and the committed Gradle **8.13** wrapper. Set up an SDK explicitly; do not accept its licenses implicitly. [Pinned versions/checksums](docs/toolchain.md), [SDK/cloud setup](docs/cloud-environment.md) and [CONTRIBUTING.md](CONTRIBUTING.md) describe the prerequisites.
-
-```sh
-export ANDROID_HOME=/absolute/path/to/android-sdk
-bash scripts/check.sh
-```
-
-This builds the app/fixture, runs lint and JVM tests, and compiles Android test APKs. It does not execute instrumentation. With an available test device/emulator, run `./gradlew :app:connectedDebugAndroidTest` and report the actual device/API and results. Automated tests use synthetic transports/data; do not add a personal key or paid provider request to the test setup.
-
-Architecture and safety contracts are in [docs/architecture.md](docs/architecture.md) and [AGENTS.md](AGENTS.md). For vulnerabilities follow [SECURITY.md](SECURITY.md); ordinary issues/PRs must contain no secrets or private dictation. Project code is [MIT licensed](LICENSE); third-party components retain [their own terms and notices](THIRD_PARTY_NOTICES.md).
-
-## Android home-screen widgets
-
-Add **Statistics**, **History** or **Custom words** separately from your launcher's widgets picker. Statistics opens the full report. History scrolls through saved recordings with local waveform previews, dates and durations without displaying their text. Tap a row to reveal its card in the app. The card is briefly highlighted and its transcript opens when available. Tap Play to start that recording in the app. Custom words lets you add a term and confirm deletion of an existing one. Home-screen widgets display their information to anyone who can see your launcher.
+[Architecture](docs/architecture.md) · [Client differences and Mac verification](macos/PARITY.md) · [Security](SECURITY.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

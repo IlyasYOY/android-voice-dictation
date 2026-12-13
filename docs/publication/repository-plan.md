@@ -5,7 +5,7 @@ This PR proposes settings and cleanup decisions; it does not change visibility, 
 
 ## Description and topics
 
-The checked [metadata proposal](repository-metadata.json) contains the short description and seven topics for the repository's About section. Current description is empty and topics are empty. Apply them through GitHub's About editor after reviewing/merging the preparation PRs; the JSON file itself does not apply settings. Do not use claims such as universal app compatibility, offline transcription or guaranteed confidentiality.
+The [current metadata](repository-metadata.json) describes the two-client repository. Apply the description, union of topics and missing issue labels after the rename. The remaining sections are historical notes from the Android-only repository.
 
 ## Old branches
 

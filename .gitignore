@@ -29,3 +29,19 @@ keystore.properties
 # Python tooling caches.
 __pycache__/
 *.pyc
+
+# Local macOS builds, credentials, recordings and IDE state
+.DS_Store
+.swiftpm/
+*.app/
+*.xcuserstate
+*.mobileprovision
+*.m4a
+*.wav
+*.pcm
+*.aiff
+*.log
+*.mlmodelc/
+*.mlpackage/
+!/android/app/src/androidTest/assets/peak-12s.m4a
+!/android/app/src/androidTest/assets/peak-2s.m4a

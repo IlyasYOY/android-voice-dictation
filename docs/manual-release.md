@@ -1,6 +1,6 @@
 # Manual release preparation
 
-The [signed release worker](signed-releases.md) is now prepared but disabled until owner configuration and separate acceptance; no signing secret/environment, tag or published Release is created by preparing it. Draft PR #17 is not a release dependency. Prepare a candidate privately, then rebuild/verify the final accepted merged revision before deliberately publishing it. A successful build does not resolve the separate publication audit.
+The [protected worker](signed-releases.md) handles Android distribution. The following instructions cover manual verification and separately approved recovery work. Run build commands inside `android/`. Do not replace the active key or reset the version ledger.
 
 ## Legacy update identity
 
@@ -18,11 +18,11 @@ The legacy certificate preserves current sideload compatibility, but it is not a
 
 ## Build in a trusted clean checkout
 
-Use the wrapper and existing approved SDK/JDK; no license acceptance or package installation is performed by these commands. Python 3 is required for the verifier and its offline unit tests.
+Use a disposable full clone checked out with `git checkout --detach <reviewed-sha>`. The release helper briefly links the Git directory under the Android build root so the Android plugin reads the original HEAD. Run no concurrent Git operations in that directory. Use the wrapper and existing approved SDK/JDK; no license acceptance or package installation is performed by these commands. Python 3 is required for the verifier and its offline unit tests.
 
 ```sh
 bash scripts/check.sh
-./gradlew --no-daemon :app:assembleRelease
+(cd .. && bash release/assemble-android.sh)
 ./gradlew --no-daemon :app:dependencies --configuration releaseRuntimeClasspath
 ```
 

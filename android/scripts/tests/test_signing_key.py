@@ -8,6 +8,7 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import termios
 import time
 import unittest
 
@@ -31,6 +32,16 @@ def terminal_run(answers, timeout=90):
                 if not data: break
                 output += data
                 if index < len(answers) and answers[index][0].encode() in output:
+                    # macOS Bash 3.2 can print the prompt before read -s has
+                    # switched off echo. Verify that transition before typing.
+                    if answers[index][0] in ('New password (', 'Repeat password:'):
+                        quiet_deadline = min(deadline, time.monotonic() + 2)
+                        while termios.tcgetattr(terminal)[3] & termios.ECHO:
+                            if time.monotonic() >= quiet_deadline:
+                                os.kill(pid, signal.SIGKILL)
+                                os.waitpid(pid, 0)
+                                raise AssertionError('Password prompt did not disable terminal echo')
+                            time.sleep(.005)
                     os.write(terminal, answers[index][1].encode() + b'\n')
                     index += 1
             done, status = os.waitpid(pid, os.WNOHANG)
