@@ -705,6 +705,20 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
     preferences.removeObject(forKey:"shortcut")
     DictationApp.importPreferences(into:preferences,legacy:["shortcut":encoded])
     precondition(preferences.data(forKey:"shortcut") == nil)
+    func fallbackAllowed(bundle:String = "example.notes",role:String = "AXTextField",subrole:String = "",
+                         protected:Bool = false,composing:Bool = false,editable:Bool = true,
+                         web:Bool = false,tag:String = "",attributes:[String:String] = [:]) -> Bool {
+        PasteFallback.accepts(bundle:bundle,role:role,subrole:subrole,protected:protected,composing:composing,
+                              editable:editable,inWebPage:web,tag:tag,attributes:attributes)
+    }
+    precondition(fallbackAllowed())
+    precondition(fallbackAllowed(web:true,tag:"input",attributes:["autocomplete":"on","type":"search"]))
+    precondition(!fallbackAllowed(bundle:"com.superlogical.rex",role:"AXTextArea"))
+    precondition(!fallbackAllowed(subrole:"AXSecureTextField") && !fallbackAllowed(protected:true))
+    precondition(!fallbackAllowed(editable:false) && !fallbackAllowed(composing:true))
+    precondition(!fallbackAllowed(web:true))
+    precondition(!fallbackAllowed(web:true,tag:"input",attributes:["type":"password"]))
+    precondition(!fallbackAllowed(web:true,tag:"input",attributes:["autocomplete":"one-time-code"]))
     precondition(ChromeTextInsertion.genericAutocomplete("on",tag:"input",type:"search"))
     precondition(!ChromeTextInsertion.genericAutocomplete("one-time-code",tag:"input",type:"text"))
     precondition(!ChromeTextInsertion.genericAutocomplete("on",tag:"input",type:"password"))

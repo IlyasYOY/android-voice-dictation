@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon
 
 enum Outcome { case confirmed, skipped, uncertain }
 
@@ -171,6 +172,7 @@ struct Editor {
     let addressBar: Bool
     // A compatibility-only target must never read context for recognition.
     let insertionOnly: Bool
+    let genericPaste: Bool
     private static func ancestor(_ field:AXUIElement,role:String) -> AXUIElement? {
         var node = field
         for _ in 0..<18 {
@@ -229,10 +231,25 @@ struct Editor {
     }
 
     static func capture(allowReplacement:Bool = false,mode:InsertionMode = .automatic,forContext:Bool = false) -> Editor? {
+        let start = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        if let editor = captureTarget(allowReplacement:allowReplacement,mode:mode,forContext:forContext,genericPaste:false) {
+            return start == editor.pid ? editor : nil
+        }
+        // Never retry after an attempted write. This fallback just chooses a
+        // method before dictation; an explicit direct mode stays clipboard-free.
+        guard (mode == .automatic || mode == .paste), !forContext, let start,
+              let editor = captureTarget(allowReplacement:allowReplacement,mode:.paste,forContext:false,genericPaste:true),
+              start == editor.pid else { return nil }
+        return editor
+    }
+
+    private static func captureTarget(allowReplacement:Bool,mode:InsertionMode,forContext:Bool,genericPaste:Bool) -> Editor? {
         guard AXIsProcessTrusted(), CGSessionCopyCurrentDictionary().map({
             ($0 as NSDictionary)["CGSSessionScreenIsLocked"] as? Bool != true
         }) == true, let app = NSWorkspace.shared.frontmostApplication,
-        let bundle = app.bundleIdentifier, EditorPolicy.native.contains(bundle) || bundle == "com.google.Chrome" else {return nil}
+        let bundle = app.bundleIdentifier,
+        genericPaste || EditorPolicy.native.contains(bundle) || bundle == "com.google.Chrome" else {return nil}
+        if genericPaste && IsSecureEventInputEnabled() { return nil }
         let method = mode.resolved(for:bundle)
         let webApp = EditorPolicy.webApps.contains(bundle)
         let root = AXUIElementCreateApplication(app.processIdentifier)
@@ -257,8 +274,21 @@ struct Editor {
         var identity = 0
         var type = ""
         var addressBar = false
-        var insertionOnly = false
-        if webApp {
+        var insertionOnly = genericPaste
+        if genericPaste {
+            // Terminal panes need a separate native adapter. Never synthesize a
+            // paste just because a terminal exposes its screen as text.
+            let page = ancestor(field,role:"AXWebArea")
+            let tag = (attr(field,"AXDOMNodeName") as? String ?? "").lowercased()
+            let pairs = attr(field,"AXDOMAttributes") as? [[String]] ?? []
+            var attributes = [String:String]()
+            for pair in pairs where pair.count == 2 {attributes[pair[0].lowercased()] = pair[1].lowercased()}
+            let editable = attr(field,"AXEditable") as? Bool == true
+            guard PasteFallback.accepts(bundle:bundle,role:role,subrole:subrole,protected:protected,composing:composing,
+                  editable:editable,inWebPage:page != nil,tag:tag,attributes:attributes),
+                  ancestor(field,role:"AXToolbar") == nil else { return nil }
+            scope = page ?? window
+        } else if webApp {
             let web = ancestor(field,role:"AXWebArea")
             let isChrome = bundle == "com.google.Chrome"
             if let web {
@@ -314,7 +344,7 @@ struct Editor {
             guard let container = ancestor(field,role:"AXScrollArea") ?? ancestor(field,role:"AXWebArea") else { return nil }
             scope = container
         }
-        guard EditorPolicy.accepts(bundle:bundle,role:role,subrole:subrole,protected:protected,composing:composing,type:type,identity:true) else { return nil }
+        guard genericPaste || EditorPolicy.accepts(bundle:bundle,role:role,subrole:subrole,protected:protected,composing:composing,type:type,identity:true) else { return nil }
         let count = attr(field,kAXNumberOfCharactersAttribute) as? Int
         var position = CFRange(location:-1,length:0)
         var ranged = false
@@ -346,12 +376,12 @@ struct Editor {
         }
         return Editor(pid:app.processIdentifier,window:window,field:field,caret:position,length:length,
                       scope:scope,identity:identity,singleLine:role != kAXTextAreaRole,writeAttribute:writeAttribute,
-                      hasRange:ranged,method:method,addressBar:addressBar,insertionOnly:insertionOnly)
+                      hasRange:ranged,method:method,addressBar:addressBar,insertionOnly:insertionOnly,genericPaste:genericPaste)
     }
     private func sameField(_ other:Editor) -> Bool {
         pid == other.pid && CFEqual(window,other.window) && CFEqual(field,other.field) &&
         CFEqual(scope,other.scope) && identity == other.identity && addressBar == other.addressBar &&
-        singleLine == other.singleLine && insertionOnly == other.insertionOnly
+        singleLine == other.singleLine && insertionOnly == other.insertionOnly && genericPaste == other.genericPaste
     }
     func matches(_ other: Editor?) -> Bool {
         guard let other else {return false}
@@ -359,7 +389,9 @@ struct Editor {
             caret.location == other.caret.location && caret.length == other.caret.length
     }
     func confirmPaste(_ text:String) -> Bool {
-        guard hasRange, let after = Self.capture(mode:.paste), sameField(after) else { return false }
+        guard hasRange,
+              let after = Self.captureTarget(allowReplacement:false,mode:.paste,forContext:false,genericPaste:genericPaste),
+              sameField(after) else { return false }
         // Verify a compatibility-only paste from the caret and length alone.
         // Never read text back from a newly accepted composer.
         if insertionOnly {
@@ -398,7 +430,7 @@ struct Editor {
         let replacing = caret.length > 0
         let session = Insertion(insideText:!addressBar && !replacing && caret.location > 0 && caret.location < length,
                                 hint:readable && !replacing ? self.hint : nil,
-                                matches: { self.matches(Self.capture(allowReplacement:replacing,mode:method)) }, write: { text in
+                                matches: { self.matches(Self.captureTarget(allowReplacement:replacing,mode:method,forContext:false,genericPaste:genericPaste)) }, write: { text in
             if singleLine && text.rangeOfCharacter(from:.newlines) != nil { return .skipped }
             if writeAttribute == kAXValueAttribute {
                 guard length == 0,caret.location == 0,caret.length == 0,
