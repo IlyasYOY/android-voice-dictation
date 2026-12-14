@@ -166,6 +166,12 @@ struct Home: View {
     @State private var deletion: Set<String> = []
     @State private var confirmWordDeletion = false
     @State private var vocabularyTransferStatus = ""
+    init(app: DictationApp, previewSelection: Set<String> = [], previewStatus: String = "") {
+        self.app = app
+        _selectingWords = State(initialValue:!previewSelection.isEmpty)
+        _selectedWords = State(initialValue:previewSelection)
+        _vocabularyTransferStatus = State(initialValue:previewStatus)
+    }
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width

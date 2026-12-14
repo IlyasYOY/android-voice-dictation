@@ -44,6 +44,52 @@ class VocabularyPanelTest {
         compose.onNodeWithText("Neovim").assertExists()
     }
 
+    @Test fun captureVocabularyPreview() {
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val folder = java.io.File(context.cacheDir, "preview-vocab").apply { deleteRecursively(); mkdirs() }
+        val store = VocabularyRepository(java.io.File(folder, "store"))
+        listOf("Neovim", "Parakeet", "Codex").forEach(store::add)
+        fun take(name: String) {
+            compose.waitForIdle()
+            Thread.sleep(400)
+            val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+            java.io.File(folder, "$name.png").outputStream().use {
+                check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+        compose.setContent { VoiceDictationTheme {
+            var words by remember { mutableStateOf(store.snapshot()) }
+            var status by remember { mutableStateOf<String?>(null) }
+            Surface(Modifier.fillMaxSize()) {
+                VocabularyContent(VocabularyState(words, true), false, null, remember { HistoryUiState() },
+                    { _, _, _ -> }, {}, {}, onDeleteAll = { selected, done ->
+                        store.deleteAll(selected)
+                        words = store.snapshot()
+                        done()
+                    }, onImport = {
+                        val text = "NEOVIM\nSwiftUI\nГолосовой ввод\n"
+                        val delta = store.mergeWords(VocabularyTransfer.read(text.byteInputStream()))
+                        words = store.snapshot()
+                        status = "Words added: $delta"
+                    }, onExport = {}, transferStatus = status)
+            }
+        } }
+        compose.onNodeWithTag("words_select").performClick()
+        compose.onNodeWithTag("words_select_all").performClick()
+        compose.onNodeWithText("Neovim").performClick()
+        take("android-selection")
+        compose.onNodeWithTag("words_delete_selected").performClick()
+        take("android-delete-confirm")
+        compose.onNodeWithText("Delete").performClick()
+        compose.runOnIdle { assertEquals(listOf("Neovim"), store.snapshot()) }
+        compose.onNodeWithText("Dictionary file").performClick()
+        take("android-file-menu")
+        compose.onNodeWithText("Import words").performClick()
+        compose.runOnIdle { assertEquals(listOf("Neovim", "SwiftUI", "Голосовой ввод"), store.snapshot()) }
+        take("android-after-import")
+    }
+
     @Test fun tabsInputCaretAndInlineEditorSurvivePanelRelocationAndSavedState() {
         val width = mutableStateOf(700.dp)
         val dark = mutableStateOf(true)

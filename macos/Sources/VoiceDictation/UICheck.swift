@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Carbon
+import SwiftUI
 
 private extension DictationApp {
     var holdID: UInt32 { keys[.hold]?.id ?? 0 }
@@ -31,7 +32,7 @@ final class UICheck {
         let args = CommandLine.arguments
         guard args.contains("--exercise-ui") else { return nil }
         guard args.count == 6, args[1] == "--exercise-ui", let id = UUID(uuidString: args[4]),
-              ["start", "restart", "textedit", "desktop", "desktop-toggle", "motion", "quick", "quick-restart", "chrome"].contains(args[5]) else { throw Failure("Invalid check parameters") }
+              ["start", "restart", "textedit", "desktop", "desktop-toggle", "motion", "quick", "quick-restart", "chrome", "vocabulary-preview"].contains(args[5]) else { throw Failure("Invalid check parameters") }
         return try UICheck(fixtures: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]),
                            id: id, restart: ["restart","quick-restart"].contains(args[5]))
     }
@@ -155,7 +156,11 @@ final class UICheck {
             try await Task.sleep(for: .milliseconds(450))
             print("AX=\(AXIsProcessTrusted()) post=\(CGPreflightPostEventAccess()) local=\(LocalSpeech.installed)")
             guard let history = app.history else { throw Failure("History") }
-            if CommandLine.arguments.last == "chrome" {
+            if CommandLine.arguments.last == "vocabulary-preview" {
+                defer { defaults.removePersistentDomain(forName:suite) }
+                try await exerciseVocabularyPreview(app)
+                print("PASS vocabulary preview")
+            } else if CommandLine.arguments.last == "chrome" {
                 defer {defaults.removePersistentDomain(forName:suite)}
                 try await exerciseChrome(app)
                 print("PASS Chrome")
@@ -251,6 +256,30 @@ final class UICheck {
         pasteboard.releaseGlobally()
         fflush(stdout)
         NSApp.terminate(nil)
+    }
+    @MainActor private func exerciseVocabularyPreview(_ app: DictationApp) async throws {
+        guard let dictionary = app.dictionary else { throw Failure("Vocabulary not loaded") }
+        for word in ["Neovim", "Parakeet", "Codex"] { try dictionary.update(nil,value:word) }
+        app.words = dictionary.terms
+        app.finishIntro()
+        app.secondary = 2
+        app.pane = 2
+        let window = app.home!
+        window.setContentSize(NSSize(width:1000,height:630))
+        func show(_ name: String, selection: Set<String> = [], status: String = "") async throws {
+            window.contentView = NSHostingView(rootView: Home(app:app,previewSelection:selection,previewStatus:status))
+            window.makeKeyAndOrderFront(nil)
+            try await Task.sleep(for:.milliseconds(600))
+            try capture(window,name)
+        }
+        try await show("macos-select-all",selection:Set(app.words))
+        try dictionary.deleteAll(["Parakeet","Codex"])
+        app.words = dictionary.terms
+        try require(app.words == ["Neovim"],"Only selected words removed")
+        let added = try dictionary.importText(Data("NEOVIM\nSwiftUI\nГолосовой ввод\n".utf8))
+        app.words = dictionary.terms
+        try require(added == 2 && app.words == ["Neovim","SwiftUI","Голосовой ввод"],"Append preserves existing word")
+        try await show("macos-after-import",status:tr("Добавлено слов: ","Words added: ") + String(added))
     }
     @MainActor private func exercisePasteboard(_ app:DictationApp) throws {
         try require(app.insertionMode == .automatic &&

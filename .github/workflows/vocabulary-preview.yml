@@ -1,0 +1,74 @@
+name: Vocabulary approval screenshots
+on:
+  push:
+    branches: [codex/qa-vocabulary-preview]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and render native vocabulary views
+        run: |
+          test "$(uname -m)" = arm64
+          mkdir -p "$RUNNER_TEMP/voice-ui" "$RUNNER_TEMP/vocab-output"
+          bash macos/build-local.sh "" "$RUNNER_TEMP/voice-ui"
+          app="$RUNNER_TEMP/voice-ui/Voice Dictation.app"
+          id=$(uuidgen)
+          open -n -W --stdout "$RUNNER_TEMP/vocab-output/preview.log" "$app" --args --exercise-ui "$RUNNER_TEMP" "$RUNNER_TEMP/vocab-output" "$id" vocabulary-preview
+          cat "$RUNNER_TEMP/vocab-output/preview.log"
+          grep -qx 'PASS vocabulary preview' "$RUNNER_TEMP/vocab-output/preview.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vocabulary-macos-previews
+          path: ${{ runner.temp }}/vocab-output/*/*.png
+          if-no-files-found: error
+          retention-days: 3
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build debug app and preview tests
+        working-directory: android
+        run: bash ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Start disposable software emulator
+        run: |
+          image='system-images;android-30;google_apis;x86_64'
+          sdkmanager --install "$image" </dev/null
+          printf 'no\n' | avdmanager create avd -n vocab-preview -k "$image"
+          emulator -avd vocab-preview -no-window -no-audio -no-snapshot -no-boot-anim -accel off -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 360 adb wait-for-device
+          timeout 360 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+          adb shell input keyevent 82
+          for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
+            adb shell settings put global "$setting" 0
+          done
+      - name: Capture real Android views
+        run: |
+          adb install android/app/build/outputs/apk/debug/app-debug.apk
+          adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          pkg=io.github.ilyasyoy.voicedictation
+          adb shell am instrument -w -e class "$pkg.VocabularyPanelTest#captureVocabularyPreview" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/test.log"
+          grep -q 'OK (1 test)' "$RUNNER_TEMP/test.log"
+          mkdir -p "$RUNNER_TEMP/vocab-output"
+          for shot in android-selection android-delete-confirm android-file-menu android-after-import; do
+            adb exec-out run-as "$pkg" cat "cache/preview-vocab/$shot.png" >"$RUNNER_TEMP/vocab-output/$shot.png"
+            test -s "$RUNNER_TEMP/vocab-output/$shot.png"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: vocabulary-android-previews
+          path: ${{ runner.temp }}/vocab-output/*.png
+          if-no-files-found: error
+          retention-days: 3
