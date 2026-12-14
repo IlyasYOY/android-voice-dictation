@@ -342,8 +342,8 @@ final class UICheck {
         let page = """
         <!doctype html><meta charset="utf-8"><title>\(title)</title>
         <textarea autofocus rows="4" cols="52"></textarea>
-        <p><input type="text"></p><input type="search">
-        <div contenteditable="true">Test</div><input type="password">
+        <p><input type="text"></p><input type="search" autocomplete="on">
+        <div contenteditable="true">Test</div><input type="password"><input type="text" autocomplete="one-time-code">
         """
         try Data(page.utf8).write(to:fixture,options:.withoutOverwriting)
         let browser = Process()
@@ -444,7 +444,9 @@ final class UICheck {
         previous.validate()
         try await expectPreview(app,false,"Chrome password hint")
         try require(inFixture() && Editor.capture() == nil && !previous.valid,"Password and changed field")
-        print("PASS Chrome selection, emoji, cursor, multiline, input, search, contenteditable, password")
+        try await key(kVK_Tab)
+        try require(inFixture() && Editor.capture() == nil,"One-time-code field is not an insertion target")
+        print("PASS Chrome selection, emoji, cursor, multiline, input, search autocomplete, contenteditable, password and one-time code")
         try await key(kVK_ANSI_L,.maskCommand)
         try await paste("https://example.invalid/fixture","https://example.invalid/fixture")
         try await expectPreview(app,false,"Chrome address bar hint")

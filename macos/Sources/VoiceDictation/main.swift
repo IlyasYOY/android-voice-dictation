@@ -705,6 +705,11 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
     preferences.removeObject(forKey:"shortcut")
     DictationApp.importPreferences(into:preferences,legacy:["shortcut":encoded])
     precondition(preferences.data(forKey:"shortcut") == nil)
+    precondition(ChromeTextInsertion.genericAutocomplete("on",tag:"input",type:"search"))
+    precondition(!ChromeTextInsertion.genericAutocomplete("one-time-code",tag:"input",type:"text"))
+    precondition(!ChromeTextInsertion.genericAutocomplete("on",tag:"input",type:"password"))
+    precondition(ChromeTextInsertion.customComposer(tag:"div",role:"AXTextArea",type:nil,ownEditableRoot:true,editable:true))
+    precondition(!ChromeTextInsertion.customComposer(tag:"div",role:"AXTextArea",type:nil,ownEditableRoot:false,editable:true))
     for bundle in EditorPolicy.native + ["com.google.Chrome","com.superlogical.rex"] {
         precondition(!EditorPolicy.accepts(bundle:bundle,role:"AXTextArea",subrole:"",protected:true,composing:false,type:"textarea",identity:true))
         precondition(!EditorPolicy.accepts(bundle:bundle,role:"AXTextArea",subrole:"",protected:false,composing:true,type:"textarea",identity:true))
