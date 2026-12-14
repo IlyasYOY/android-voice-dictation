@@ -256,10 +256,11 @@ struct Home: View {
     var dictation: some View {
         let busy = app.active != nil && app.recording == nil
         let progress = app.dot.phase == .check ? tr("Проверка…","Checking…") : (app.dot.phase == .edit ? tr("Обработка…","Editing…") : tr("Распознавание…","Transcribing…"))
-        let title = busy ? progress : app.recording == nil ? tr("Начать диктовку","Start dictation") : tr("Остановить и распознать","Stop and transcribe")
+        let title = busy ? progress : app.dot.phase == .copyReady ? tr("Скопировать текст","Copy text") :
+            app.recording == nil ? tr("Начать диктовку","Start dictation") : tr("Остановить и распознать","Stop and transcribe")
         return VStack(spacing:12) {
             Spacer()
-            Button(action:app.toggle) {
+            Button(action:app.dictationButtonAction) {
                 Brand(owner:app.dot)
                     .aspectRatio(1,contentMode:.fit).frame(maxWidth:312,maxHeight:312).contentShape(Circle())
             }.buttonStyle(.plain).accessibilityLabel(title).accessibilityAddTraits(.isButton)

@@ -209,7 +209,7 @@ extension DictationApp {
                     self.finish(issue.description,result:row,phase:issue == .verification ? .notice : .error)
                 case .skipped:
                     let summary = reason?.description ?? tr("Текст в истории","Text in history")
-                    self.finish(summary,result:row)
+                    self.finish(summary,result:row,phase:explicitStop ? .copyReady : nil)
                 }
             } catch {
                 guard self.generation == token, !Task.isCancelled else { return }
@@ -238,7 +238,7 @@ extension DictationApp {
               var row = history.rows.first(where:{ $0.id == entry.id }),
               useCloud || !(editOnly || cloudOnly) else { return }
         playback.stop()
-        notice?.cancel()
+        clearNotice()
         target = nil
         captureIssue = nil
         active = row
