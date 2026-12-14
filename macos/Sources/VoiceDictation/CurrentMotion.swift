@@ -3,13 +3,13 @@ import AppKit
 // Port of Android CurrentDrawable, CurrentGeometry and SoftCurrentPalette.
 // Both hosts draw the same frame on one monotonic clock. The Dock keeps the launcher artwork.
 enum Phase {
-    case idle, record, recognize, local, check, edit, inserted, notice, error
+    case idle, record, recognize, local, check, edit, inserted, copyReady, notice, error
     var processing: Bool { [.recognize,.local,.check,.edit].contains(self) }
     var colors:[Int] {
         switch self {
         case .record: return [0x9459E0,0x8744D6,0x843FE0,0x934FE9,0xA060EF,0xAD73F3,0x281043]
         case .error: return [0xD54054,0xC82D46,0xDE3851,0xE84A61,0xEE6377,0xF17C8B,0x4B0713]
-        case .inserted: return [0x209851,0x1DA75C,0x2BB96A,0x42CB7E,0x5DD893,0x77E5A7,0x083B23]
+        case .inserted,.copyReady: return [0x209851,0x1DA75C,0x2BB96A,0x42CB7E,0x5DD893,0x77E5A7,0x083B23]
         case .recognize,.edit,.check:
             return [0xA56B00,0xB97D00,0xCA9009,0xD99F18,0xE5AE2C,0xF0BD45,0x493000]
         case .local: return [0x348D7A,0x449D8A,0x58AE9B,0x6CBCAB,0x84CFC0,0x9ADCCE,0x153932]
@@ -139,6 +139,16 @@ struct CurrentFrame {
             c.move(to:CGPoint(x:-0.107,y:0.002))
             c.addLine(to:CGPoint(x:-0.034,y:0.075))
             c.addLine(to:CGPoint(x:0.115,y:-0.075))
+            c.strokePath()
+            return
+        }
+        if state == .copyReady {
+            c.setStrokeColor(rgb(ink)); c.setLineWidth(0.029)
+            c.addPath(CGPath(roundedRect:CGRect(x:-0.106,y:-0.065,width:0.212,height:0.203),cornerWidth:0.022,cornerHeight:0.022,transform:nil))
+            c.addPath(CGPath(roundedRect:CGRect(x:-0.057,y:-0.124,width:0.114,height:0.059),cornerWidth:0.017,cornerHeight:0.017,transform:nil))
+            for y in [0.009,0.067] {
+                c.move(to:CGPoint(x:-0.048,y:y)); c.addLine(to:CGPoint(x:0.048,y:y))
+            }
             c.strokePath()
             return
         }
