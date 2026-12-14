@@ -188,6 +188,10 @@ jobs:
   disk-image:
     name: Package and verify macOS disk image
     needs: [check, sign]
+    # A normal main push skips the transitive plan-preview job.
+    if: >-
+      always() && !cancelled() &&
+      needs.check.result == 'success' && needs.sign.result == 'success'
     runs-on: macos-26
     timeout-minutes: 10
     # The signer already verified provenance and published its immutable ZIP.
