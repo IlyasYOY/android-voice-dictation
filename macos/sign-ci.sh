@@ -4,6 +4,8 @@ set -euo pipefail
 umask 077
 [[ $# -eq 2 ]] || { echo "Usage: bash macos/sign-ci.sh BUILD_ZIP OUT_ZIP" >&2; exit 2; }
 : "${RUNNER_TEMP:?}" "${MACOS_SIGNING_P12:?}" "${MACOS_SIGNING_P12_PASSWORD:?}" "${MACOS_SIGNING_LEAF_SHA1:?}"
+# Limit secret inheritance to the trusted importer. Never pass passwords in argv.
+export -n MACOS_SIGNING_P12 MACOS_SIGNING_P12_PASSWORD
 archive="$1"
 output="$2"
 [[ "$MACOS_SIGNING_LEAF_SHA1" =~ ^[[:xdigit:]]{40}$ ]] || { echo "Invalid signer fingerprint" >&2; exit 2; }
@@ -24,16 +26,9 @@ test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Inf
 /usr/bin/lipo "$app/Contents/MacOS/VoiceDictation" -verify_arch arm64
 # Nothing from the artifact is executed or sourced. Keep the keychain local to
 # this runner and leave the system/user trust and keychain search lists unchanged.
-printf '%s' "$MACOS_SIGNING_P12" | /usr/bin/base64 -D > "$tmp/identity.p12"
-unset MACOS_SIGNING_P12
-kp=$(/usr/bin/openssl rand -hex 32)
-/usr/bin/security create-keychain -p "$kp" "$keychain"
-/usr/bin/security unlock-keychain -p "$kp" "$keychain"
-/usr/bin/security import "$tmp/identity.p12" -f pkcs12 -k "$keychain" -P "$MACOS_SIGNING_P12_PASSWORD" -T /usr/bin/codesign >/dev/null
-unset MACOS_SIGNING_P12_PASSWORD
-/bin/rm -f "$tmp/identity.p12"
-/usr/bin/security set-key-partition-list -S apple-tool:,apple: -s -k "$kp" "$keychain" >/dev/null
-unset kp
+MACOS_SIGNING_P12="$MACOS_SIGNING_P12" MACOS_SIGNING_P12_PASSWORD="$MACOS_SIGNING_P12_PASSWORD" \
+  python3 "$script_dir/import-signing-identity.py" "$keychain" "$tmp"
+unset MACOS_SIGNING_P12 MACOS_SIGNING_P12_PASSWORD
 requirement="identifier = \"$bundle\" and certificate leaf = H\"$identity\""
 /usr/bin/codesign --force --sign "$identity" --keychain "$keychain" --timestamp=none -r "=designated => $requirement" "$app"
 /usr/bin/codesign --verify --strict -R "=$requirement" "$app"
