@@ -13,7 +13,17 @@ identity=$(printf '%s' "$MACOS_SIGNING_LEAF_SHA1" | tr '[:lower:]' '[:upper:]')
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 tmp=$(mktemp -d "$RUNNER_TEMP/voice-macos-sign.XXXXXX")
 keychain="$tmp/signer.keychain-db"
+search_state="$tmp/search-list.json"
+search_tool="$script_dir/temporary-signing-search-list.py"
 cleanup() {
+  if [[ -f "$search_state" ]]; then
+    if ! python3 "$search_tool" restore "$search_state"; then
+      echo "Could not restore runner keychain search list" >&2
+      /usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true
+      /bin/rm -rf -- "$tmp"
+      exit 1
+    fi
+  fi
   /usr/bin/security delete-keychain "$keychain" >/dev/null 2>&1 || true
   /bin/rm -rf -- "$tmp"
 }
@@ -29,6 +39,10 @@ test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Inf
 MACOS_SIGNING_P12="$MACOS_SIGNING_P12" MACOS_SIGNING_P12_PASSWORD="$MACOS_SIGNING_P12_PASSWORD" \
   python3 "$script_dir/import-signing-identity.py" "$keychain" "$tmp"
 unset MACOS_SIGNING_P12 MACOS_SIGNING_P12_PASSWORD
+if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]; then
+  python3 "$search_tool" register "$search_state" "$keychain"
+fi
+python3 "$search_tool" verify "$identity" "$keychain"
 requirement="identifier = \"$bundle\" and certificate leaf = H\"$identity\""
 /usr/bin/codesign --force --sign "$identity" --keychain "$keychain" --timestamp=none -r "=designated => $requirement" "$app"
 /usr/bin/codesign --verify --strict -R "=$requirement" "$app"

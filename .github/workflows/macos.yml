@@ -83,12 +83,12 @@ jobs:
           test "$(uname -m)" = arm64
           swift --version
           kotlinc -version
-      - name: Build, compare Kotlin and Swift geometry, test audio and verify ZIP
-        run: bash macos/check.sh
       - name: Test signing archive validation
         run: python3 -m unittest discover -s macos/tests
       - name: Smoke-test the signer with a disposable key
         run: bash macos/tests/check_signing_fixture.sh
+      - name: Build, compare Kotlin and Swift geometry, test audio and verify ZIP
+        run: bash macos/check.sh
       - name: Upload ad hoc signed development build
         id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
