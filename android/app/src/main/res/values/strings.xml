@@ -251,6 +251,7 @@
     <string name="words_delete_selected_confirm">Remove %1$s selected entries from the vocabulary?</string>
     <string name="words_import">Import words</string>
     <string name="words_export">Export words</string>
+    <string name="words_export_selected">Export selected words</string>
     <string name="words_import_added">Words added: %1$s</string>
     <string name="words_export_done">Dictionary exported</string>
     <string name="words_file_error">Couldn\'t read or write the dictionary file. Choose a UTF-8 text file.</string>

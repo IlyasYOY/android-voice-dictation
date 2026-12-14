@@ -23,6 +23,26 @@ import org.junit.Test
 
 class VocabularyPanelTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun exportKeepsDictionaryOrderAndOnlyIncludesCheckedWords() {
+        val exports = mutableListOf<ByteArray>()
+        compose.setContent { VoiceDictationTheme {
+            VocabularyContent(VocabularyState(listOf("Neovim", "Parakeet", "Голосовой ввод"), true),
+                false, null, remember { HistoryUiState() }, { _, _, _ -> }, {}, {},
+                onDeleteAll = { _, _ -> }, onImport = {}, onExport = { exports += VocabularyTransfer.encode(it) })
+        } }
+        compose.onNodeWithTag("words_export_file").performClick()
+        compose.onNodeWithTag("words_select").performClick()
+        compose.onNodeWithTag("words_import_file").assertDoesNotExist()
+        compose.onNodeWithTag("words_export_file").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithText("Голосовой ввод").performClick()
+        compose.onNodeWithText("Neovim").performClick()
+        compose.onNodeWithTag("words_export_file").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("Neovim\nParakeet\nГолосовой ввод\n", "Neovim\nГолосовой ввод\n"),
+                exports.map { it.decodeToString() })
+        }
+    }
+
     @Test fun selectAllAllowsDeselectBeforeConfirmedDeletion() {
         val removed = mutableListOf<Set<String>>()
         compose.setContent { VoiceDictationTheme {

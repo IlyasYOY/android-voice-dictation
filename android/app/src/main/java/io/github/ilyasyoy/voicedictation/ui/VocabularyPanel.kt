@@ -14,6 +14,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -42,15 +43,24 @@ internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, 
     val issue by model.issue.collectAsStateWithLifecycle()
     var imported by remember { mutableStateOf<Int?>(null) }
     var exported by remember { mutableStateOf(false) }
+    // Capture the exact words before opening the picker, also across Activity recreation.
+    var pendingExport by rememberSaveable { mutableStateOf<ByteArray?>(null) }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { imported = null; exported = false; model.importWords(uri) { imported = it } }
     }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
-        if (uri != null) { imported = null; exported = false; model.exportWords(uri) { exported = true } }
+        val data = pendingExport
+        pendingExport = null
+        if (uri != null && data != null) {
+            imported = null; exported = false; model.exportWords(uri, data) { exported = true }
+        }
     }
     VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd, model::deleteAll,
         onImport = { importPicker.launch(arrayOf("text/plain", "application/octet-stream")) },
-        onExport = { exportPicker.launch("voice-dictation-words.txt") },
+        onExport = { words ->
+            pendingExport = VocabularyTransfer.encode(words)
+            exportPicker.launch("voice-dictation-words.txt")
+        },
         transferStatus = imported?.let { stringResource(R.string.words_import_added, it.toString()) }
             ?: if (exported) stringResource(R.string.words_export_done) else null)
 }
@@ -61,7 +71,7 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
     onSave: (String?, String, () -> Unit) -> Unit, onDelete: (String) -> Unit, onReload: () -> Unit,
     modifier: Modifier = Modifier, onClearIssue: () -> Unit = {}, quickAdd: Boolean = false,
     onDeleteAll: ((Set<String>, () -> Unit) -> Unit)? = null,
-    onImport: (() -> Unit)? = null, onExport: (() -> Unit)? = null, transferStatus: String? = null) {
+    onImport: (() -> Unit)? = null, onExport: ((List<String>) -> Unit)? = null, transferStatus: String? = null) {
     val focus = LocalFocusManager.current
     var confirming by remember { mutableStateOf<Set<String>?>(null) }
     val selected = ui.chosenWords.intersect(state.words.toSet())
@@ -185,15 +195,22 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
         }
     }
     val fileActions: @Composable () -> Unit = {
-        if (onImport != null && onExport != null && !quickAdd && !ui.choosingWords) {
+        if (!quickAdd && (onExport != null || (onImport != null && !ui.choosingWords))) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).padding(end = 8.dp)) {
                     if (transferStatus != null && issue == null) Text(transferStatus,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
-                VocabularyTransferButton(true, state.readable && !busy, onImport)
-                VocabularyTransferButton(false, state.readable && !busy, onExport)
+                if (onImport != null && !ui.choosingWords) {
+                    VocabularyTransferButton(true, state.readable && !busy, onClick = onImport)
+                }
+                if (onExport != null) {
+                    VocabularyTransferButton(false, state.readable && !busy && (!ui.choosingWords || selected.isNotEmpty()),
+                        selectedOnly = ui.choosingWords) {
+                        onExport(if (ui.choosingWords) state.words.filter { it in selected } else state.words)
+                    }
+                }
             }
         }
     }
@@ -214,8 +231,12 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
 }
 
 @Composable
-private fun VocabularyTransferButton(importing: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val label = stringResource(if (importing) R.string.words_import else R.string.words_export)
+private fun VocabularyTransferButton(importing: Boolean, enabled: Boolean, selectedOnly: Boolean = false, onClick: () -> Unit) {
+    val label = stringResource(when {
+        importing -> R.string.words_import
+        selectedOnly -> R.string.words_export_selected
+        else -> R.string.words_export
+    })
     IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)
         .testTag(if (importing) "words_import_file" else "words_export_file")
         .semantics { contentDescription = label }) {

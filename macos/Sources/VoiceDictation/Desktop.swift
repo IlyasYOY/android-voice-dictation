@@ -157,8 +157,9 @@ final class Vocabulary {
             .replacingOccurrences(of:"\r",with:"\n").components(separatedBy:"\n")
         return try mergeWords(entries)
     }
-    func exportText() -> Data {
-        let text = terms.isEmpty ? "" : terms.joined(separator:"\n") + "\n"
+    func exportText(selection: Set<String>? = nil) -> Data {
+        let words = selection.map { selected in terms.filter { selected.contains($0) } } ?? terms
+        let text = words.isEmpty ? "" : words.joined(separator:"\n") + "\n"
         return Data(text.utf8)
     }
     private func save(_ list: [String]) throws {
@@ -369,8 +370,9 @@ struct Home: View {
             app.problem = tr("Не удалось импортировать слова. Проверьте файл UTF-8 и лимит словаря.","Couldn't import words. Check the UTF-8 text file and the vocabulary limit.")
         }
     }
-    private func exportVocabulary() {
-        guard let dictionary = app.dictionary else { return }
+    private func exportVocabulary(selection: Set<String>?) {
+        guard let dictionary = app.dictionary, selection?.isEmpty != true else { return }
+        let data = dictionary.exportText(selection:selection)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
         panel.nameFieldStringValue = "voice-dictation-words.txt"
@@ -378,7 +380,7 @@ struct Home: View {
         app.problem = ""
         vocabularyTransferStatus = ""
         do {
-            try dictionary.exportText().write(to:url,options:.atomic)
+            try data.write(to:url,options:.atomic)
             vocabularyTransferStatus = tr("Словарь экспортирован","Vocabulary exported")
         } catch { app.problem = tr("Не удалось сохранить файл словаря.","Couldn't save the vocabulary file.") }
     }
@@ -421,20 +423,25 @@ struct Home: View {
                     } label: { Image(systemName:"ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel(tr("Действия со словом","Word actions"))
                 } }
             }.scrollContentBackground(.hidden)
-            if !selectingWords {
-                HStack(spacing:8) {
-                    if !vocabularyTransferStatus.isEmpty && app.problem.isEmpty {
-                        Text(vocabularyTransferStatus).font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+            HStack(spacing:8) {
+                if !vocabularyTransferStatus.isEmpty && app.problem.isEmpty {
+                    Text(vocabularyTransferStatus).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !selectingWords {
                     Button(action:importVocabulary) { Image(systemName:"square.and.arrow.down") }
                         .help(tr("Импортировать слова","Import words"))
                         .accessibilityLabel(tr("Импортировать слова","Import words"))
-                    Button(action:exportVocabulary) { Image(systemName:"square.and.arrow.up") }
-                        .help(tr("Экспортировать слова","Export words"))
-                        .accessibilityLabel(tr("Экспортировать слова","Export words"))
-                }.disabled(app.dictionary == nil).padding(.bottom,10)
-            }
+                }
+                let exportLabel = selectingWords
+                    ? tr("Экспортировать выбранные слова","Export selected words") : tr("Экспортировать слова","Export words")
+                Button { exportVocabulary(selection:selectingWords ? selection : nil) } label: {
+                    Image(systemName:"square.and.arrow.up")
+                }
+                .help(exportLabel)
+                .accessibilityLabel(exportLabel)
+                .disabled(selectingWords && selection.isEmpty)
+            }.disabled(app.dictionary == nil).padding(.bottom,10)
         }.padding(.horizontal,16)
             .alert(tr("Удалить выбранные слова?","Delete selected words?"),isPresented:$confirmWordDeletion) {
                 Button(tr("Отмена","Cancel"),role:.cancel) {}
