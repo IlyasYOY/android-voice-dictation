@@ -404,11 +404,6 @@ struct Home: View {
                     Button(tr("Выбрать","Select")) { app.problem = ""; selectingWords = true }
                         .disabled(app.words.isEmpty || app.dictionary == nil)
                 }
-                Menu(tr("Файл словаря","Dictionary file")) {
-                    Button(tr("Импортировать слова","Import words")) { importVocabulary() }
-                    Button(tr("Экспортировать слова","Export words")) { exportVocabulary() }
-                }.disabled(app.dictionary == nil)
-                if !vocabularyTransferStatus.isEmpty { Text(vocabularyTransferStatus).font(.caption).foregroundStyle(.secondary) }
             }
             if !app.problem.isEmpty { Text(app.problem).foregroundStyle(.red) }
             Text(LocalSpeech.boostingReady ? tr("Подсказки для OpenAI и Parakeet","Hints for OpenAI and Parakeet") : tr("Для подсказок на Mac скачай модель словаря в настройках.","Download the vocabulary model in Settings for on-device hints.")).font(.caption).foregroundStyle(.secondary)
@@ -426,6 +421,20 @@ struct Home: View {
                     } label: { Image(systemName:"ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel(tr("Действия со словом","Word actions"))
                 } }
             }.scrollContentBackground(.hidden)
+            if !selectingWords {
+                HStack(spacing:8) {
+                    if !vocabularyTransferStatus.isEmpty && app.problem.isEmpty {
+                        Text(vocabularyTransferStatus).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button(action:importVocabulary) { Image(systemName:"square.and.arrow.down") }
+                        .help(tr("Импортировать слова","Import words"))
+                        .accessibilityLabel(tr("Импортировать слова","Import words"))
+                    Button(action:exportVocabulary) { Image(systemName:"square.and.arrow.up") }
+                        .help(tr("Экспортировать слова","Export words"))
+                        .accessibilityLabel(tr("Экспортировать слова","Export words"))
+                }.disabled(app.dictionary == nil).padding(.bottom,10)
+            }
         }.padding(.horizontal,16)
             .alert(tr("Удалить выбранные слова?","Delete selected words?"),isPresented:$confirmWordDeletion) {
                 Button(tr("Отмена","Cancel"),role:.cancel) {}
