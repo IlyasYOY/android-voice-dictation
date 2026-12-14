@@ -18,9 +18,7 @@ internal object VocabularyTransfer {
         }
         val text = try { Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes.toByteArray())).toString() }
         catch (_: java.nio.charset.CharacterCodingException) { throw VocabularyFailure(VocabularyIssue.FILE) }
-        return text.removePrefix("\uFEFF").lineSequence()
-            .filter { it.all { c -> c == ' ' }.not() }
-            .toList()
+        return text.removePrefix("\uFEFF").lineSequence().filter(String::isNotEmpty).toList()
     }
 
     fun encode(words: List<String>): ByteArray =
