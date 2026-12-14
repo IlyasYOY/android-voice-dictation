@@ -208,6 +208,13 @@ extension DictationApp {
                     let issue = reason ?? .verification
                     self.finish(issue.description,result:row,phase:issue == .verification ? .notice : .error)
                 case .skipped:
+                    let foreground = NSWorkspace.shared.frontmostApplication
+                    if reason == .rexTerminal, let owner = self.rexClipboard,
+                       self.defaults.bool(forKey:"rexCopyResult"),
+                       owner.copy(final,to:.general,activePID:foreground?.processIdentifier,activeBundle:foreground?.bundleIdentifier) {
+                        self.finish(tr("Скопировано для Rex. Вставь через ⌘V.","Copied for Rex. Paste with ⌘V."),result:row,phase:.notice)
+                        return
+                    }
                     let summary = reason?.description ?? tr("Текст в истории","Text in history")
                     self.finish(summary,result:row)
                 }
@@ -241,6 +248,7 @@ extension DictationApp {
         notice?.cancel()
         target = nil
         captureIssue = nil
+        rexClipboard = nil
         active = row
         generation = UUID()
         row.status = editOnly ? "editing" : "working"

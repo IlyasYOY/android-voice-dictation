@@ -19,13 +19,14 @@ enum InsertionMode: String, CaseIterable {
 }
 
 enum InsertionIssue: String, Codable {
-    case permission, focus, changed, unsupported, clipboard, restore, verification, transcript
+    case permission, focus, changed, unsupported, rexTerminal, clipboard, restore, verification, transcript
     var description:String {
         switch self {
         case .permission: return tr("Нет доступа к вставке","Insertion access missing")
         case .focus: return tr("Фокус перешёл в другое окно","Window lost focus")
         case .changed: return tr("Поле или выделение изменилось","Field or selection changed")
         case .unsupported: return tr("Поле недоступно для вставки","Unsupported field")
+        case .rexTerminal: return tr("Rex: скопируй результат и вставь его в редакторе","Rex: copy the result and paste it in your editor")
         case .clipboard: return tr("Буфер обмена недоступен","Clipboard unavailable")
         case .restore: return tr("Проверь буфер обмена","Check clipboard restoration")
         case .verification: return tr("Редактор не подтвердил вставку","Editor did not confirm insertion")

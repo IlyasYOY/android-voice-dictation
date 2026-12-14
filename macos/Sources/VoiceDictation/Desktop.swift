@@ -528,6 +528,12 @@ struct Preferences: View {
                             : tr("В поддерживаемых редакторах используется ⌘V.","Uses ⌘V in supported editors."))
                         Text(tr("После ⌘V буфер восстанавливается. Текст может попасть в историю буфера или синхронизацию.","The clipboard is restored after ⌘V. Clipboard managers or sync may retain text.")).foregroundStyle(.secondary)
                     }
+                    Toggle(tr("Копировать результат для Rex","Copy result for Rex"),isOn:Binding(
+                        get:{app.defaults.bool(forKey:"rexCopyResult")},set:{
+                            app.defaults.set($0,forKey:"rexCopyResult")
+                            app.objectWillChange.send()
+                        })).disabled(app.active != nil || app.requestingMic)
+                    Text(tr("Если диктовка началась и закончилась в Rex, результат можно вставить через ⌘V. Клякса не нажимает клавиши в терминале. Текст может остаться в истории буфера или синхронизироваться.","If dictation starts and finishes in Rex, paste the result with ⌘V. Voice Dictation sends no keys to your terminal. Clipboard history or sync may retain the text.")).foregroundStyle(.secondary)
                     Button(AXIsProcessTrusted() ? tr("Вставка разрешена","Access granted") : tr("Настроить универсальный доступ…","Set up Accessibility…"),action:app.accessibility)
                     Text(tr("Без доступа текст останется в истории. Скопируй его оттуда, когда понадобится.","Without access, copy your text from history.")).foregroundStyle(.secondary)
                     Toggle(tr("Заменять выделенный текст диктовкой","Replace selected text with dictation"),isOn:Binding(

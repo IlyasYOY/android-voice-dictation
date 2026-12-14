@@ -169,6 +169,8 @@ struct Editor {
     let hasRange: Bool
     let method: InsertionMode
     let addressBar: Bool
+    // A compatibility-only target must never read context for recognition.
+    let insertionOnly: Bool
     private static func ancestor(_ field:AXUIElement,role:String) -> AXUIElement? {
         var node = field
         for _ in 0..<18 {
@@ -255,6 +257,7 @@ struct Editor {
         var identity = 0
         var type = ""
         var addressBar = false
+        var insertionOnly = false
         if webApp {
             let web = ancestor(field,role:"AXWebArea")
             let isChrome = bundle == "com.google.Chrome"
@@ -273,16 +276,30 @@ struct Editor {
             let pairs = attr(field,"AXDOMAttributes") as? [[String]] ?? []
             var attributes = [String:String]()
             for pair in pairs where pair.count == 2 {attributes[pair[0].lowercased()] = pair[1].lowercased()}
-            guard attributes["autocomplete"] == nil || attributes["autocomplete"] == "off",
-                  !["numeric","decimal","tel"].contains(attributes["inputmode"] ?? ""),
+            guard !["numeric","decimal","tel"].contains(attributes["inputmode"] ?? ""),
                   attributes["readonly"] == nil, attributes["disabled"] == nil,
                   attributes["contenteditable"] != "false" else {return nil}
+            let autocomplete = attributes["autocomplete"]
+            if autocomplete != nil && autocomplete != "off" {
+                // Do not broaden cursor-context capture or access to autofill fields.
+                guard !forContext,!addressBar,isChrome,method == .paste,
+                      ChromeTextInsertion.genericAutocomplete(autocomplete,tag:tag,type:attributes["type"]) else {return nil}
+                insertionOnly = true
+            }
             if tag == "textarea" {type = "textarea"}
             if tag == "input" {type = attributes["type"] ?? "text"}
             if attributes["contenteditable"] == "true" {type = "contenteditable"}
             if tag.isEmpty {
                 if let editable = element(attr(field,"AXHighestEditableAncestor")), !CFEqual(editable,field) {return nil}
                 type = attributes["type"] ?? (role == kAXTextAreaRole ? "contenteditable" : "text")
+            } else if type.isEmpty && !forContext && !addressBar && isChrome && method == .paste {
+                let owner = element(attr(field,"AXHighestEditableAncestor")) ?? element(attr(field,"AXEditableAncestor"))
+                let ownEditableRoot = owner.map { CFEqual($0,field) } == true
+                if ChromeTextInsertion.customComposer(tag:tag,role:role,type:attributes["type"],
+                    ownEditableRoot:ownEditableRoot,editable:attr(field,"AXEditable") as? Bool == true) {
+                    type = "contenteditable"
+                    insertionOnly = true
+                }
             }
 
         } else if bundle == "ru.keepcoder.Telegram" {
@@ -310,6 +327,9 @@ struct Editor {
             // web target with no selection and continuous input monitoring.
             guard !forContext,webApp,method == .paste,attr(field,kAXSelectedTextAttribute) as? String == "" else {return nil}
         }
+        // New compatibility cases require an actual caret/range, not the
+        // older allowlisted fallback for an unobservable cursor.
+        if insertionOnly && !ranged {return nil}
         let length = count ?? -1
         let chromium = bundle == "com.google.Chrome" || attr(field,"ChromeAXNodeId") != nil
         let writeAttribute = chromium && length == 0 ? kAXValueAttribute : kAXSelectedTextAttribute
@@ -326,7 +346,7 @@ struct Editor {
         }
         return Editor(pid:app.processIdentifier,window:window,field:field,caret:position,length:length,
                       scope:scope,identity:identity,singleLine:role != kAXTextAreaRole,writeAttribute:writeAttribute,
-                      hasRange:ranged,method:method,addressBar:addressBar)
+                      hasRange:ranged,method:method,addressBar:addressBar,insertionOnly:insertionOnly)
     }
     private func sameField(_ other:Editor) -> Bool {
         pid == other.pid && CFEqual(window,other.window) && CFEqual(field,other.field) &&
@@ -340,6 +360,12 @@ struct Editor {
     }
     func confirmPaste(_ text:String) -> Bool {
         guard hasRange, let after = Self.capture(mode:.paste), sameField(after) else { return false }
+        // Verify a compatibility-only paste from the caret and length alone.
+        // Never read text back from a newly accepted composer.
+        if insertionOnly {
+            return Self.matchesPaste(text,before:caret,length:length,after:after.hasRange ? after.caret : nil,
+                                     newLength:after.length) { _, _ in nil }
+        }
         return Self.matchesPaste(text, before:caret, length:length,
             after:after.hasRange ? after.caret : nil, newLength:after.length) { start, count in
                 // Only compare the span just pasted. Never request the whole value.
@@ -366,7 +392,7 @@ struct Editor {
     }
     func insertion() -> Insertion {
         var names: CFArray?
-        let readable = !addressBar && hasRange && length >= 0 &&
+        let readable = !insertionOnly && !addressBar && hasRange && length >= 0 &&
             AXUIElementCopyParameterizedAttributeNames(field,&names) == .success &&
             (names as? [String] ?? []).contains(kAXStringForRangeParameterizedAttribute)
         let replacing = caret.length > 0
