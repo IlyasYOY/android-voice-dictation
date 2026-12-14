@@ -232,14 +232,20 @@ struct Editor {
 
     static func capture(allowReplacement:Bool = false,mode:InsertionMode = .automatic,forContext:Bool = false) -> Editor? {
         let start = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var initialField: AXUIElement?
+        if !forContext, (mode == .automatic || mode == .paste), let start, AXIsProcessTrusted() {
+            let root = AXUIElementCreateApplication(start)
+            AXUIElementSetMessagingTimeout(root,0.18)
+            initialField = element(attr(root,kAXFocusedUIElementAttribute))
+        }
         if let editor = captureTarget(allowReplacement:allowReplacement,mode:mode,forContext:forContext,genericPaste:false) {
             return start == editor.pid ? editor : nil
         }
         // Never retry after an attempted write. This fallback just chooses a
         // method before dictation; an explicit direct mode stays clipboard-free.
-        guard (mode == .automatic || mode == .paste), !forContext, let start,
+        guard (mode == .automatic || mode == .paste), !forContext, let start, let initialField,
               let editor = captureTarget(allowReplacement:allowReplacement,mode:.paste,forContext:false,genericPaste:true),
-              start == editor.pid else { return nil }
+              start == editor.pid, CFEqual(initialField,editor.field) else { return nil }
         return editor
     }
 
@@ -355,7 +361,7 @@ struct Editor {
         } else {
             // Missing cursor information is only tolerated on a known editable
             // web target with no selection and continuous input monitoring.
-            guard !forContext,webApp,method == .paste,attr(field,kAXSelectedTextAttribute) as? String == "" else {return nil}
+            guard !insertionOnly,!forContext,webApp,method == .paste,attr(field,kAXSelectedTextAttribute) as? String == "" else {return nil}
         }
         // New compatibility cases require an actual caret/range, not the
         // older allowlisted fallback for an unobservable cursor.
