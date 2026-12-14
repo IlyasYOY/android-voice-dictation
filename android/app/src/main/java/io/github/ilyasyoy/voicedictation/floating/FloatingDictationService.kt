@@ -45,8 +45,12 @@ class FloatingDictationService : AccessibilityService() {
     private var insertionAttempted = false
     private var inserting = false
     private var commitAttempted = false
-    private var showUnchanged = false
-    private val clearUnchanged = Runnable { showUnchanged = false; render() }
+    private val inserted = FloatingInsertionNotice()
+    private val expireInserted = Runnable { inserted.clear(); render() }
+    private fun clearInsertionNotice() {
+        handler.removeCallbacks(expireInserted)
+        inserted.clear()
+    }
     private var imeTop = 0
     private val openingKeyboard = FloatingKeyboardOpening()
     private var editorEligible = false
@@ -143,6 +147,7 @@ class FloatingDictationService : AccessibilityService() {
             cancelKeepingText(getString(R.string.floating_need_permission)); feedback.needsSetup = true
         }
         editorEligible = true
+        if (inserted.dropIfEditorChanged(current)) handler.removeCallbacks(expireInserted)
         imeTop = keyboard.top
         val origin = original
         if (origin != null && !inserting && (model?.state?.value?.busy == true || pending != null) &&
@@ -228,7 +233,7 @@ class FloatingDictationService : AccessibilityService() {
             else -> getString(R.string.floating_start)
         }
         try { window?.render(imeTop, false, state?.text ?: feedback.text, status, active, feedback.text.isNotBlank() || RecordingRecovery.processOwned.state.value.savedCount>0, feedback.needsSetup, DebugFloatingConfiguration.notice(this), active && state?.phase != Phase.RECORDING, feedback.error || state?.problem != null, state?.keyBusy == true, levels = state?.voiceLevels ?: io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource.Silent, keepScreenOn = capture?.keepsScreenOn == true, editingText = state?.phase == Phase.PROCESSING, onDevice = state?.onDevice == true,
-            checkingEdit = state?.checkingEdit == true, keptUnchanged = showUnchanged,
+            checkingEdit = state?.checkingEdit == true, inserted = inserted.active,
             contextAvailable = contextAvailable && contextAllowed(), contextNotice = contextNoticeFor != null && contextAllowed()) }
         catch (error: Exception) { Diagnostics.failure(DiagnosticArea.OVERLAY, DiagnosticAction.RENDER, error); closeSession(); window?.hide() }
     }
@@ -240,6 +245,7 @@ class FloatingDictationService : AccessibilityService() {
         val state = model?.state?.value
         if (state?.phase == Phase.RECORDING) { stopFromUser(); return }
         if (state?.audioBusy == true || state?.keyBusy == true || inserting) return
+        clearInsertionNotice()
         val capacity = runCatching { AndroidRecordingStorage.repository(this).capacity() }.getOrNull()
         if (capacity == null || !capacity.readable) {
             offerRecovery(feedback.text, getString(R.string.error), error = true); return
@@ -319,7 +325,7 @@ class FloatingDictationService : AccessibilityService() {
                 if (state.phase in setOf(Phase.TRANSCRIBING, Phase.PROCESSING)) endForeground()
                 if (state.phase == Phase.RESULT) {
                     endForeground()
-                    if (finishRequested && !insertionAttempted) insert(state.text, state.editingSkipped)
+                    if (finishRequested && !insertionAttempted) insert(state.text)
                 }
                 if (foreground && microphoneGranted()) getSystemService(NotificationManager::class.java).notify(NOTIFICATION, notification())
                 render()
@@ -346,7 +352,7 @@ class FloatingDictationService : AccessibilityService() {
         closeSession(hideWindow = false, retainCurrent = false, retainRecording = !discardRecording)
         feedback.offer(text,reason); render()
     }
-    private fun insert(text: String, editingSkipped: Boolean) {
+    private fun insert(text: String) {
         insertionAttempted = true; finishRequested = false
         if (!FloatingPreferences.enabled(this) || !awake() || keyboardWindow() == null) { closeSession(); return }
         val token = original; val current = editor(); val input = connection
@@ -368,11 +374,9 @@ class FloatingDictationService : AccessibilityService() {
                     else {
                         feedback.complete(result,text,getString(R.string.floating_copy_fallback),getString(R.string.floating_unconfirmed))
                         // Both confirmed and recoverable completion release key/editor/session ownership.
-                        // The same mark settles to idle or attention while only recovery text remains.
                         closeSession(hideWindow = false, retainCurrent = false)
-                        if (editingSkipped && result == InsertionResult.INSERTED) {
-                            showUnchanged = true
-                            handler.postDelayed(clearUnchanged, 500L)
+                        if (inserted.complete(result, token)) {
+                            handler.postDelayed(expireInserted, FloatingInsertionNotice.DurationMs)
                         }
                         render()
                     }
@@ -401,8 +405,7 @@ class FloatingDictationService : AccessibilityService() {
     }
     private fun closeSession(hideWindow: Boolean = true, discardFeedback: Boolean = false, retainCurrent: Boolean = true, retainRecording: Boolean = true) {
         window?.setScreenOn(false)
-        handler.removeCallbacks(clearUnchanged)
-        showUnchanged = false
+        clearInsertionNotice()
         // Stop all resources/clear editor ownership independently of pending user text.
         // A hidden keyboard, Setup, lock or service rebind must never turn recovery into data loss.
         val state = model?.state?.value
