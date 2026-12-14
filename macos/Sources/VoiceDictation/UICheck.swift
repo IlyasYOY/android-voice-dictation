@@ -272,6 +272,7 @@ final class UICheck {
             try await Task.sleep(for:.milliseconds(600))
             try capture(window,name)
         }
+        try require(String(decoding:dictionary.exportText(selection:["Codex","Parakeet"]),as:UTF8.self) == "Parakeet\nCodex\n","Selected export retains dictionary order")
         try await show("macos-select-all",selection:Set(app.words))
         try dictionary.deleteAll(["Parakeet","Codex"])
         app.words = dictionary.terms

@@ -620,6 +620,7 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
         let repeated = try vocabulary.importText(sharedFixture)
         precondition(imported == 2 && repeated == 0 && vocabulary.terms == ["Café","две строки","ко\u{00AD}фе"])
         precondition(String(decoding:vocabulary.exportText(),as:UTF8.self) == "Café\nдве строки\nко\u{00AD}фе\n")
+        precondition(String(decoding:vocabulary.exportText(selection:["ко\u{00AD}фе","Café"]),as:UTF8.self) == "Café\nко\u{00AD}фе\n")
         do {
             _ = try vocabulary.importText(Data("new\n<invalid>\n".utf8))
             preconditionFailure("Unexpectedly imported an invalid vocabulary")

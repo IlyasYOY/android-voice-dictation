@@ -48,8 +48,7 @@ internal class VocabularyViewModel(application: Application) : AndroidViewModel(
             added = mergeWords(incoming)
         }
     }
-    fun exportWords(uri: Uri, onSuccess: () -> Unit) = mutate(onSuccess) {
-        val data = VocabularyTransfer.encode(snapshot())
+    fun exportWords(uri: Uri, data: ByteArray, onSuccess: () -> Unit) = mutate(onSuccess) {
         try {
             val resolver = getApplication<Application>().contentResolver
             val stream = resolver.openOutputStream(uri, "wt") ?: throw VocabularyFailure(VocabularyIssue.FILE)
