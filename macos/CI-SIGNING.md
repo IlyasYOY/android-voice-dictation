@@ -14,3 +14,5 @@ A push to main signs automatically after checks. To sign a branch preview, dispa
 The signing job downloads the immutable artifact from the check job, validates the ZIP paths, executable, architecture and bundle ID, then signs the bundle with the certificate pinned in the environment. It never executes the bundle or any scripts taken from the preview checkout. The runner deletes its temporary keychain on exit. The signed ZIP and SHA-256 checksum appear under the Actions run as a separate short-lived artifact. Nothing is uploaded to GitHub Releases by this job.
 
 For a different signer, plan a one-time permissions migration. Never disable Gatekeeper or add a broadly trusted root just to distribute this app. For normal external distribution, use an Apple Developer ID certificate with notarization instead.
+
+<!-- Disposable protected signing preview; do not merge. -->
