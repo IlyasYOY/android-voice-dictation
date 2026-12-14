@@ -87,7 +87,9 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     var captureIssue:InsertionIssue?
     var target: Insertion?
     var accessTimer: Timer?
-    var notice: DispatchWorkItem?
+    private var notice: DispatchWorkItem?
+    private var noticeToken: UUID?
+    private var copyReadyText: String?
     struct BindingInfo {
         let shortcut: Hotkey
         let id: UInt32
@@ -172,6 +174,11 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
             pressed.removeAll()
             if recording != nil { retainInterrupted() } else if active != nil { cancel() }
             quick.hide()
+            if dot.phase == .copyReady {
+                clearNotice()
+                dot.hide()
+                objectWillChange.send()
+            }
             dot.stopPreview()
             dot.panel.orderOut(nil)
         } else {
@@ -317,11 +324,15 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     @objc func panelAction() {
         if dot.phase == .error { openHistory() }
         else if dot.phase.processing { openMain() }
+        else { dictationButtonAction() }
+    }
+    func dictationButtonAction() {
+        if dot.phase == .copyReady { copyReadyResult() }
         else { toggle() }
     }
     func pin(_ pinned: Bool) {
         defaults.set(pinned,forKey:"pinned")
-        if active == nil { notice?.cancel(); dot.hide() }
+        if active == nil { clearNotice(); dot.hide() }
         objectWillChange.send()
     }
     @objc func toggleWord() {
@@ -371,7 +382,7 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         alert.informativeText = tr("Около 630 МБ. Скачивается только модель; аудио и текст не отправляются.","About 630 MB. Only the model is downloaded. Audio and text stay on this device.")
         alert.addButton(withTitle: tr("Скачать","Download")); alert.addButton(withTitle: tr("Отмена","Cancel"))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        notice?.cancel()
+        clearNotice()
         dot.show(tr("Загрузка модели…","Downloading model…"))
         setup = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -386,13 +397,26 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         copy(text)
     }
     @objc func copyResult() {
+        if dot.phase == .copyReady { copyReadyResult(); return }
         guard let id = copyID, let text = history?.rows.first(where: { $0.id == id })?.result else { return }
         copy(text)
     }
-    func copy(_ text: String) {
+    private func copyReadyResult() {
+        guard active == nil, setup == nil, !requestingMic, let text = copyReadyText else { return }
+        copy(text, showCheck:true)
+    }
+    func copy(_ text: String, showCheck: Bool = false) {
         let board = check?.pasteboard ?? .general
         board.clearContents()
-        flash(board.setString(text, forType: .string) ? tr("Текст скопирован","Text copied") : tr("Не удалось скопировать","Could not copy"))
+        let written = board.setString(text, forType: .string)
+        flash(written ? tr("Текст скопирован","Text copied") : tr("Не удалось скопировать","Could not copy"),
+              phase:written && showCheck ? .inserted : nil)
+    }
+    func clearNotice() {
+        notice?.cancel()
+        notice = nil
+        noticeToken = nil
+        copyReadyText = nil
     }
     @objc func playEntry(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let id = UUID(uuidString: raw), let history else { return }
@@ -402,13 +426,25 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         guard active == nil else { return }
         message = text
         copyID = result?.id
-        notice?.cancel()
+        clearNotice()
         let error = [tr("Нет ","No "), tr("Ошибка","Error"), tr("Не удалось","Could not"), tr("Аудио сохранено","Audio saved"), tr("Проверь","Check"), tr("История недоступна","History unavailable")].contains { text.hasPrefix($0) }
-        let state = phase ?? (error ? .error : .notice)
+        var state = phase ?? (error ? .error : .notice)
+        if state == .copyReady {
+            copyReadyText = result?.result
+            if copyReadyText == nil { state = .notice }
+        }
         dot.show(state == .inserted ? "✓  " + text : text, result:result?.result,state:state)
-        let next = DispatchWorkItem { [weak self] in self?.dot.hide() }
+        let token = UUID()
+        noticeToken = token
+        let next = DispatchWorkItem { [weak self] in
+            guard let self, self.noticeToken == token else { return }
+            self.clearNotice()
+            self.dot.hide()
+            self.objectWillChange.send()
+        }
         notice = next
         DispatchQueue.main.asyncAfter(deadline: .now() + (result == nil ? 3.2 : 8), execute: next)
+        objectWillChange.send()
     }
     @objc func toggle() {
         guard !stopInProgress, !requestingMic else { return }
@@ -446,7 +482,7 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     func start() {
         guard let history else { return }
         playback.stop()
-        notice?.cancel()
+        clearNotice()
         let entry = Entry(id: UUID(), date: Date(), text: nil)
         let file = history.audio(entry.id)
         do {

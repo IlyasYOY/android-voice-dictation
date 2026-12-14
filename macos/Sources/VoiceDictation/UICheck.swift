@@ -600,7 +600,7 @@ final class UICheck {
             try png.write(to:output.appendingPathComponent(String(format:"mark-%03d.png",frameNumber)))
             frameNumber += 1
         }
-        try require(phases.isSuperset(of:[.idle,.record,.recognize,.edit,.notice]),"All motion phases")
+        try require(phases.isSuperset(of:[.idle,.record,.recognize,.edit,.copyReady]),"All motion phases")
         print("PASS frames=\(frameNumber), real synthetic PCM, mocked cloud and edit")
     }
 
@@ -1135,6 +1135,8 @@ final class UICheck {
         try require(app.active == nil,"Cancel hold with both modes")
         print("PASS assign, move, swap, duplicate protection, isolated hold and toggle")
 
+        pasteboard.clearContents()
+        try require(pasteboard.setString("Clipboard sentinel",forType:.string), "Seed private pasteboard")
         try await hold(app)
         try require(app.recording != nil && app.target == nil, "Hotkey start")
         try require(app.dot.panel.frame.size == NSSize(width:68,height:68) && app.dot.panel.contentView?.subviews.count == 1 && app.dot.main.subviews.contains(where:{$0 is CurrentView}), "Compact recording bar")
@@ -1168,12 +1170,22 @@ final class UICheck {
         }
         let reference = try String(contentsOf: fixtures.appendingPathComponent("source/samples/en/en_US/lessac/medium/sample.txt"), encoding: .utf8)
         try require(english == reference.trimmingCharacters(in: .whitespacesAndNewlines) && history.rows.count == 1, "EN")
-        try require(!app.dot.copyItem.isHidden && app.copyID == history.rows.first?.id, "Copy fallback")
+        try require(app.dot.phase == .copyReady && !app.dot.copyItem.isHidden &&
+                    app.copyID == history.rows.first?.id, "Copy fallback")
         try capture(app.dot.panel, "05-result")
-        app.dot.main.menu!.performActionForItem(at:app.dot.main.menu!.index(of:app.dot.copyItem))
-        try require(pasteboard.string(forType: .string) == english, "Private pasteboard")
+        try require(pasteboard.string(forType:.string) == "Clipboard sentinel", "No automatic clipboard write")
+        app.dot.main.performClick(nil)
+        try require(pasteboard.string(forType:.string) == english && app.dot.phase == .inserted &&
+                    app.active == nil, "Clicked copy writes the exact result, confirms it and does not start recording")
         try capture(app.dot.panel, "06-copy")
-        print("PASS menu, busy, exact English, explicit private copy")
+        print("PASS menu, busy, exact English, explicit private copy with check")
+
+        // Expiry discards the transient action, not the durable history result.
+        guard let firstRow = history.rows.first else { throw Failure("Missing completed history row") }
+        app.flash("Synthetic copy notice",result:firstRow,phase:.copyReady)
+        try await Task.sleep(for:.milliseconds(8200))
+        try require(app.dot.phase == .idle && history.rows.first?.result == english &&
+                    pasteboard.string(forType:.string) == english, "Copy notice expires without losing history or writing again")
 
         sample = "ru"
         try await hold(app)

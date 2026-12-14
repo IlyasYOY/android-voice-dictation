@@ -167,7 +167,8 @@ final class DotPanel: NSObject {
         position()
         let action = recording ? tr("Остановить и распознать","Stop and transcribe") :
             phase.processing ? tr("Открыть Voice Dictation","Open Voice Dictation") :
-            phase == .error ? tr("История","History") : tr("Начать диктовку","Start dictation")
+            phase == .error ? tr("История","History") :
+            phase == .copyReady ? tr("Скопировать текст","Copy text") : tr("Начать диктовку","Start dictation")
         main.setAccessibilityLabel(action)
         main.setAccessibilityHelp(text)
         mark.needsDisplay = true
