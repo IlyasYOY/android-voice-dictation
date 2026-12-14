@@ -209,7 +209,7 @@ extension DictationApp {
                     self.finish(issue.description,result:row,phase:issue == .verification ? .notice : .error)
                 case .skipped:
                     let foreground = NSWorkspace.shared.frontmostApplication
-                    if reason == .rexTerminal, let owner = self.rexClipboard,
+                    if explicitStop, reason == .rexTerminal, let owner = self.rexClipboard,
                        self.defaults.bool(forKey:"rexCopyResult"),
                        owner.copy(final,to:.general,activePID:foreground?.processIdentifier,activeBundle:foreground?.bundleIdentifier) {
                         self.finish(tr("Скопировано для Rex. Вставь через ⌘V.","Copied for Rex. Paste with ⌘V."),result:row,phase:.notice)

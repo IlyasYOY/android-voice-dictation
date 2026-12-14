@@ -166,6 +166,11 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         if let check { Task { @MainActor in await check.run(self) } }
     }
     @objc func focusChanged(_ note: Notification) {
+        if let owner = rexClipboard,
+           note.name != NSWorkspace.didActivateApplicationNotification ||
+               NSWorkspace.shared.frontmostApplication?.processIdentifier != owner.pid {
+            rexClipboard = nil
+        }
         if target != nil {captureIssue = .focus}
         target?.invalidate(.focus)
         target = nil
