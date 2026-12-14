@@ -49,7 +49,7 @@ internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, 
     VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd, model::deleteAll,
         onImport = { importPicker.launch(arrayOf("text/plain", "application/octet-stream")) },
         onExport = { exportPicker.launch("voice-dictation-words.txt") },
-        transferStatus = imported?.let { stringResource(R.string.words_import_added, it) }
+        transferStatus = imported?.let { stringResource(R.string.words_import_added, it.toString()) }
             ?: if (exported) stringResource(R.string.words_export_done) else null)
 }
 
@@ -72,7 +72,7 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
         AlertDialog(
             onDismissRequest = { confirming = null },
             title = { Text(stringResource(R.string.words_delete_selected)) },
-            text = { Text(stringResource(R.string.words_delete_selected_confirm, captured.size)) },
+            text = { Text(stringResource(R.string.words_delete_selected_confirm, captured.size.toString())) },
             dismissButton = { TextButton({ confirming = null }) { Text(stringResource(android.R.string.cancel)) } },
             confirmButton = { TextButton({
                 confirming = null
@@ -86,7 +86,7 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
     }
     val entry: @Composable () -> Unit = {
         if (onDeleteAll != null && ui.choosingWords) {
-            Text(stringResource(R.string.words_selected_count, selected.size), Modifier.testTag("words_selected_count"))
+            Text(stringResource(R.string.words_selected_count, selected.size.toString()), Modifier.testTag("words_selected_count"))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton({ ui.chosenWords = state.words.toSet() }, enabled = state.readable && !busy && selected.size < state.words.size,
                     modifier = Modifier.testTag("words_select_all")) { Text(stringResource(R.string.words_select_all)) }
