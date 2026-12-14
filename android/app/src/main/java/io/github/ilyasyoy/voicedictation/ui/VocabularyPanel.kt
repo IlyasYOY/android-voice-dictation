@@ -199,9 +199,10 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
     }
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("words_content")) {
         val editorHeight = if (ui.choosingWords) 220.dp else if (LocalDensity.current.fontScale > 1.3f) 220.dp else 150.dp
-        val listHeight = maxOf(120.dp, maxHeight)
+        val availableHeight = maxHeight
+        val listHeight = maxOf(120.dp, availableHeight)
         Column(Modifier.fillMaxSize()) {
-            if (maxHeight < editorHeight) Column(Modifier.weight(1f).verticalScroll(ui.wordFormScroll)) {
+            if (availableHeight < editorHeight) Column(Modifier.weight(1f).verticalScroll(ui.wordFormScroll)) {
                 // Keep the form reachable in a short IME or multiwindow viewport.
                 entry(); rows(Modifier.height(listHeight))
             } else {
