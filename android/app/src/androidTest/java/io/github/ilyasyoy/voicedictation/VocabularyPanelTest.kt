@@ -151,10 +151,13 @@ class VocabularyPanelTest {
     @Test fun shortKeyboardViewportKeepsLargeFontAddReachableByScrolling() {
         compose.setContent { CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) { VoiceDictationTheme {
             val ui = rememberHistoryUiState()
-            Box(Modifier.requiredSize(320.dp, 160.dp)) {
-                VocabularyContent(VocabularyState(listOf("Neovim"), true), false, null, ui, { _, _, _ -> }, {}, {})
+            Box(Modifier.requiredSize(210.dp, 160.dp)) {
+                VocabularyContent(VocabularyState(listOf("Neovim"), true), false, null, ui, { _, _, _ -> }, {}, {},
+                    onImport = {}, onExport = {})
             }
         } } }
+        compose.onNodeWithTag("words_export_file").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("words_import_file").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("words_add_input").performTextInput("new word")
         compose.onNodeWithTag("words_add").performScrollTo().assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("words_add_input").assertTextContains("new word")
