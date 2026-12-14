@@ -83,9 +83,10 @@ class VocabularyPanelTest {
         take("android-delete-confirm")
         compose.onNodeWithTag("words_confirm_delete").performClick()
         compose.runOnIdle { assertEquals(listOf("Neovim"), store.snapshot()) }
-        compose.onNodeWithText("Dictionary file").performClick()
-        take("android-file-menu")
-        compose.onNodeWithText("Import words").performClick()
+        compose.onNodeWithTag("words_import_file").assertIsDisplayed()
+        compose.onNodeWithTag("words_export_file").assertIsDisplayed()
+        take("android-file-actions")
+        compose.onNodeWithTag("words_import_file").performClick()
         compose.runOnIdle { assertEquals(listOf("Neovim", "SwiftUI", "Голосовой ввод"), store.snapshot()) }
         take("android-after-import")
     }

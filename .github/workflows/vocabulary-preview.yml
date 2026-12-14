@@ -66,7 +66,7 @@ jobs:
           adb shell am instrument -w -e class "$pkg.VocabularyPanelTest#captureVocabularyPreview" "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/test.log"
           grep -q 'OK (1 test)' "$RUNNER_TEMP/test.log"
           mkdir -p "$RUNNER_TEMP/vocab-output"
-          for shot in android-selection android-delete-confirm android-file-menu android-after-import; do
+          for shot in android-selection android-delete-confirm android-file-actions android-after-import; do
             adb exec-out run-as "$pkg" cat "cache/preview-vocab/$shot.png" >"$RUNNER_TEMP/vocab-output/$shot.png"
             test -s "$RUNNER_TEMP/vocab-output/$shot.png"
           done

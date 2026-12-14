@@ -8,7 +8,7 @@ Use **Select** to enter selection mode, then mark individual entries or choose *
 
 ## Move words between devices
 
-Both apps support **Dictionary file → Import words / Export words**. A portable dictionary is plain UTF-8 text, one word or phrase per line. Import accepts LF or CRLF and an optional UTF-8 BOM, and is limited to a 512 KiB input file. Blank lines are ignored, including lines containing only spaces or non-breaking spaces. It appends new entries without replacing existing spelling or order, skips duplicates (Unicode NFC plus case-insensitive comparison), and reports the number added. Invalid files or an over-capacity result leave the prior dictionary in place. Export contains only your vocabulary, no recordings or API credentials. Keep the unencrypted text file private if it contains names or other personal terms. This is manual transfer, not automatic sync.
+Both apps have two buttons at the bottom-right of the vocabulary: **Import words** (arrow into a tray) and **Export words** (arrow out of a tray). A portable dictionary is plain UTF-8 text, one word or phrase per line. Import accepts LF or CRLF and an optional UTF-8 BOM, and is limited to a 512 KiB input file. Blank lines are ignored, including lines containing only spaces or non-breaking spaces. It appends new entries without replacing existing spelling or order, skips duplicates (Unicode NFC plus case-insensitive comparison), and reports the number added. Invalid files or an over-capacity result leave the prior dictionary in place. Export contains only your vocabulary, no recordings or API credentials. Keep the unencrypted text file private if it contains names or other personal terms. This is manual transfer, not automatic sync.
 
 ## Data and requests
 

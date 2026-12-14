@@ -249,7 +249,6 @@
     <string name="words_selected_count">Selected: %1$s</string>
     <string name="words_delete_selected">Delete selected</string>
     <string name="words_delete_selected_confirm">Remove %1$s selected entries from the vocabulary?</string>
-    <string name="words_file">Dictionary file</string>
     <string name="words_import">Import words</string>
     <string name="words_export">Export words</string>
     <string name="words_import_added">Words added: %1$s</string>
