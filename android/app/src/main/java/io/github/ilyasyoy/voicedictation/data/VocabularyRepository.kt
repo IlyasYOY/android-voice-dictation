@@ -8,7 +8,7 @@ import java.util.Properties
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal enum class VocabularyIssue { EMPTY, INVALID, DUPLICATE, CAPACITY, STORAGE, MISSING }
+internal enum class VocabularyIssue { EMPTY, INVALID, DUPLICATE, CAPACITY, STORAGE, MISSING, FILE }
 internal class VocabularyFailure(val issue: VocabularyIssue) : IOException()
 internal data class VocabularyState(val words: List<String> = emptyList(), val readable: Boolean = false) {
     override fun toString() = "VocabularyState(count=${words.size}, readable=$readable)"
@@ -51,6 +51,16 @@ internal class VocabularyRepository(private val directory: File, private val com
             if (!words.containsAll(selected)) throw VocabularyFailure(VocabularyIssue.MISSING)
             words.filterNot { it in selected }
         }
+    }
+    @Synchronized fun mergeWords(incoming: List<String>): Int {
+        val original = snapshot()
+        val keys = original.mapTo(HashSet(), ::identity)
+        val additions = incoming.mapNotNull { input ->
+            val word = validated(input, emptyList())
+            word.takeIf { keys.add(identity(it)) }
+        }
+        if (additions.isNotEmpty()) change { it + additions }
+        return additions.size
     }
     private fun change(transform: (List<String>) -> List<String>) {
         val next = transform(snapshot())

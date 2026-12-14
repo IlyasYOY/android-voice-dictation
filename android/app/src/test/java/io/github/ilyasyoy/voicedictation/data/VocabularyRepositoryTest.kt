@@ -96,6 +96,18 @@ class VocabularyRepositoryTest {
         assertEquals(emptyList<String>(), store().snapshot())
     }
 
+    @Test fun `portable UTF-8 file merges without replacing existing spelling or adding duplicates`() {
+        val dictionary = store()
+        dictionary.add("Café")
+        val input = "\uFEFF CAFE\u0301 \r\nдве строки\r\n\r\nДВЕ СТРОКИ\r\n"
+        assertEquals(1, dictionary.mergeWords(VocabularyTransfer.read(input.byteInputStream())))
+        assertEquals(listOf("Café", "две строки"), store().snapshot())
+        val encoded = VocabularyTransfer.encode(dictionary.snapshot())
+        assertEquals(dictionary.snapshot(), VocabularyTransfer.read(encoded.inputStream()))
+        failure(VocabularyIssue.INVALID) { dictionary.mergeWords(listOf("new", "<invalid>")) }
+        assertEquals(listOf("Café", "две строки"), store().snapshot())
+    }
+
     @Test fun `snapshot is independent of later CRUD and includes all words without truncation`() {
         val dictionary = store(); dictionary.add("first")
         val first = dictionary.snapshot(); dictionary.add("second")

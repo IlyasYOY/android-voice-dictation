@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import AVFoundation
 
 extension DictationApp {
@@ -107,7 +108,7 @@ final class Vocabulary {
     }
     static func validate(_ terms: [String]) throws {
         var seen = Set<String>()
-        guard terms.joined(separator:"\n").utf8.count <= 65536 else { throw CocoaError(.fileWriteOutOfSpace) }
+        guard terms.reduce(0, { $0 + $1.utf8.count }) <= 65536 else { throw CocoaError(.fileWriteOutOfSpace) }
         for term in terms {
             guard !term.isEmpty, term.rangeOfCharacter(from:.controlCharacters.union(.newlines).union(.init(charactersIn:"<>"))) == nil,
                   seen.insert(term.precomposedStringWithCanonicalMapping.lowercased()).inserted else { throw CocoaError(.validationMissingMandatoryProperty) }
@@ -124,6 +125,32 @@ final class Vocabulary {
         guard selected.isSubset(of:Set(terms)) else { throw CocoaError(.fileNoSuchFile) }
         try save(terms.filter { !selected.contains($0) })
     }
+    func mergeWords(_ incoming: [String]) throws -> Int {
+        var keys = Set(terms.map { $0.precomposedStringWithCanonicalMapping.lowercased() })
+        var additions: [String] = []
+        for entry in incoming {
+            guard entry.rangeOfCharacter(from:.controlCharacters.union(.newlines).union(.init(charactersIn:"<>"))) == nil else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            let term = entry.trimmingCharacters(in:.whitespaces)
+            if !term.isEmpty && keys.insert(term.precomposedStringWithCanonicalMapping.lowercased()).inserted {
+                additions.append(term)
+            }
+        }
+        if !additions.isEmpty { try save(terms + additions) }
+        return additions.count
+    }
+    func importText(_ data: Data) throws -> Int {
+        guard var text = String(data:data,encoding:.utf8) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+        if text.hasPrefix("\u{FEFF}") { text.removeFirst() }
+        let entries = text.replacingOccurrences(of:"\r\n",with:"\n")
+            .replacingOccurrences(of:"\r",with:"\n").components(separatedBy:"\n")
+        return try mergeWords(entries)
+    }
+    func exportText() -> Data {
+        let text = terms.isEmpty ? "" : terms.joined(separator:"\n") + "\n"
+        return Data(text.utf8)
+    }
     private func save(_ list: [String]) throws {
         try Self.validate(list)
         try JSONEncoder().encode(list).write(to:file,options:.atomic)
@@ -138,6 +165,7 @@ struct Home: View {
     @State private var selectedWords: Set<String> = []
     @State private var deletion: Set<String> = []
     @State private var confirmWordDeletion = false
+    @State private var vocabularyTransferStatus = ""
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
@@ -307,6 +335,43 @@ struct Home: View {
             app.problem = tr("Не удалось удалить выбранные слова.","Couldn't delete the selected words.")
         }
     }
+    private func importVocabulary() {
+        guard let dictionary = app.dictionary else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText, .utf8PlainText]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        app.problem = ""
+        vocabularyTransferStatus = ""
+        do {
+            let handle = try FileHandle(forReadingFrom:url)
+            defer { try? handle.close() }
+            let maxBytes = 512 * 1024
+            var data = Data()
+            while let chunk = try handle.read(upToCount:8192), !chunk.isEmpty {
+                guard data.count + chunk.count <= maxBytes else { throw CocoaError(.fileReadTooLarge) }
+                data.append(chunk)
+            }
+            let added = try dictionary.importText(data)
+            app.words = dictionary.terms
+            vocabularyTransferStatus = tr("Добавлено слов: ","Words added: ") + String(added)
+        } catch {
+            app.problem = tr("Не удалось импортировать слова. Проверьте файл UTF-8 и лимит словаря.","Couldn't import words. Check the UTF-8 text file and the vocabulary limit.")
+        }
+    }
+    private func exportVocabulary() {
+        guard let dictionary = app.dictionary else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = "voice-dictation-words.txt"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        app.problem = ""
+        vocabularyTransferStatus = ""
+        do {
+            try dictionary.exportText().write(to:url,options:.atomic)
+            vocabularyTransferStatus = tr("Словарь экспортирован","Vocabulary exported")
+        } catch { app.problem = tr("Не удалось сохранить файл словаря.","Couldn't save the vocabulary file.") }
+    }
     var vocabulary: some View {
         let selection = selectedWords.intersection(app.words)
         return VStack {
@@ -329,6 +394,11 @@ struct Home: View {
                     Button(tr("Выбрать","Select")) { app.problem = ""; selectingWords = true }
                         .disabled(app.words.isEmpty || app.dictionary == nil)
                 }
+                Menu(tr("Файл словаря","Dictionary file")) {
+                    Button(tr("Импортировать слова","Import words")) { importVocabulary() }
+                    Button(tr("Экспортировать слова","Export words")) { exportVocabulary() }
+                }.disabled(app.dictionary == nil)
+                if !vocabularyTransferStatus.isEmpty { Text(vocabularyTransferStatus).font(.caption).foregroundStyle(.secondary) }
             }
             if !app.problem.isEmpty { Text(app.problem).foregroundStyle(.red) }
             Text(LocalSpeech.boostingReady ? tr("Подсказки для OpenAI и Parakeet","Hints for OpenAI and Parakeet") : tr("Для подсказок на Mac скачай модель словаря в настройках.","Download the vocabulary model in Settings for on-device hints.")).font(.caption).foregroundStyle(.secondary)

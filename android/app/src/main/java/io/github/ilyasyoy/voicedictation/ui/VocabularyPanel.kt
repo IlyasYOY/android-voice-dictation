@@ -1,5 +1,7 @@
 package io.github.ilyasyoy.voicedictation.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -36,7 +38,19 @@ internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, 
     val state by model.state.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val issue by model.issue.collectAsStateWithLifecycle()
-    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd, model::deleteAll)
+    var imported by remember { mutableStateOf<Int?>(null) }
+    var exported by remember { mutableStateOf(false) }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { imported = null; exported = false; model.importWords(uri) { imported = it } }
+    }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        if (uri != null) { imported = null; exported = false; model.exportWords(uri) { exported = true } }
+    }
+    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd, model::deleteAll,
+        onImport = { importPicker.launch(arrayOf("text/plain", "application/octet-stream")) },
+        onExport = { exportPicker.launch("voice-dictation-words.txt") },
+        transferStatus = imported?.let { stringResource(R.string.words_import_added, it) }
+            ?: if (exported) stringResource(R.string.words_export_done) else null)
 }
 
 /** Same panel in the persistent pane and modal sheet. Rendering never starts capture or a request. */
@@ -44,8 +58,10 @@ internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, 
 internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: VocabularyIssue?, ui: HistoryUiState,
     onSave: (String?, String, () -> Unit) -> Unit, onDelete: (String) -> Unit, onReload: () -> Unit,
     modifier: Modifier = Modifier, onClearIssue: () -> Unit = {}, quickAdd: Boolean = false,
-    onDeleteAll: ((Set<String>, () -> Unit) -> Unit)? = null) {
+    onDeleteAll: ((Set<String>, () -> Unit) -> Unit)? = null,
+    onImport: (() -> Unit)? = null, onExport: (() -> Unit)? = null, transferStatus: String? = null) {
     val focus = LocalFocusManager.current
+    var fileMenu by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf<Set<String>?>(null) }
     val selected = ui.chosenWords.intersect(state.words.toSet())
     fun leaveSelection() {
@@ -85,7 +101,8 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
             stringResource(R.string.words_new), stringResource(R.string.words_add), "words_add_input", "words_add",
             enabled = state.readable, restoreFocus = ui.wordFocus == "add", onFocus = { ui.wordFocus = "add" },
             canSubmit = !busy, quickAdd = quickAdd)
-            if (onDeleteAll != null && state.words.isNotEmpty() ) TextButton({
+            Row {
+            if (onDeleteAll != null && state.words.isNotEmpty()) TextButton({
                 ui.wordMenu = null
                 focus.clearFocus()
                 onClearIssue()
@@ -93,6 +110,16 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
             }, enabled = state.readable && !busy, modifier = Modifier.testTag("words_select")) {
                 Text(stringResource(R.string.words_select))
             }
+            if (onImport != null && onExport != null && !quickAdd) Box {
+                TextButton({ fileMenu = true }, enabled = state.readable && !busy) { Text(stringResource(R.string.words_file)) }
+                DropdownMenu(fileMenu, { fileMenu = false }) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.words_import)) }, onClick = { fileMenu = false; onImport() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.words_export)) }, onClick = { fileMenu = false; onExport() })
+                }
+            }
+            }
+            if (transferStatus != null && issue == null) Text(transferStatus, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
         val error = if (!state.readable && !busy) VocabularyIssue.STORAGE else issue
         if (error != null) Text(stringResource(when (error) {
@@ -102,6 +129,7 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
             VocabularyIssue.CAPACITY -> R.string.words_capacity
             VocabularyIssue.MISSING -> R.string.words_missing
             VocabularyIssue.STORAGE -> R.string.words_storage
+            VocabularyIssue.FILE -> R.string.words_file_error
         }), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 4.dp).testTag("words_error").semantics { liveRegion = LiveRegionMode.Polite })
         if (!state.readable || issue == VocabularyIssue.STORAGE) TextButton(onReload,

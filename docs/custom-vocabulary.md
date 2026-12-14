@@ -6,6 +6,10 @@ Panel selection, unfinished add/edit text, caret and both scroll positions are h
 
 Use **Select** to enter selection mode, then mark individual entries or choose **Select all**. **Delete selected** confirms the current count before either app removes the chosen entries in a single write. Single-word actions remain available outside selection mode.
 
+## Move words between devices
+
+Both apps support **Dictionary file → Import words / Export words**. A portable dictionary is plain UTF-8 text, one word or phrase per line. Import accepts LF or CRLF and an optional UTF-8 BOM, and is limited to a 512 KiB input file. It appends new entries without replacing existing spelling or order, skips duplicates (Unicode NFC plus case-insensitive comparison), and reports the number added. Invalid files or an over-capacity result leave the prior dictionary in place. Export contains only your vocabulary, no recordings or API credentials. Keep the unencrypted text file private if it contains names or other personal terms. This is manual transfer, not automatic sync.
+
 ## Data and requests
 
 `VocabularyRepository` owns `noBackupFilesDir/vocabulary-v1/words.properties`, a versioned ledger independent of history and the encrypted key. Upgrade from versions without a dictionary starts empty and touches neither store. It uses the existing sync/staging/atomic-rename commit boundary. Invalid, unreadable or future schemas are blocked from editing/upload rather than overwritten. A failed commit rereads disk, including the case where rename succeeded before directory sync failed. Reload is explicit; failed input stays in the editor. A leftover staging file cannot replace the last commit.

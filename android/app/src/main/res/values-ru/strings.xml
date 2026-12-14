@@ -251,4 +251,10 @@
     <string name="words_selected_count">Выбрано: %1$d</string>
     <string name="words_delete_selected">Удалить выбранные</string>
     <string name="words_delete_selected_confirm">Удалить выбранные записи из словаря? Количество: %1$d.</string>
+    <string name="words_file">Файл словаря</string>
+    <string name="words_import">Импортировать слова</string>
+    <string name="words_export">Экспортировать слова</string>
+    <string name="words_import_added">Добавлено слов: %1$d</string>
+    <string name="words_export_done">Словарь экспортирован</string>
+    <string name="words_file_error">Не удалось прочитать или записать файл словаря. Выберите текстовый файл UTF-8.</string>
 </resources>
