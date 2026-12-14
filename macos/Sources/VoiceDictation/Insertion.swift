@@ -351,7 +351,7 @@ struct Editor {
     private func sameField(_ other:Editor) -> Bool {
         pid == other.pid && CFEqual(window,other.window) && CFEqual(field,other.field) &&
         CFEqual(scope,other.scope) && identity == other.identity && addressBar == other.addressBar &&
-        singleLine == other.singleLine
+        singleLine == other.singleLine && insertionOnly == other.insertionOnly
     }
     func matches(_ other: Editor?) -> Bool {
         guard let other else {return false}

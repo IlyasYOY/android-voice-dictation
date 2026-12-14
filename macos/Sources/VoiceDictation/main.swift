@@ -85,7 +85,6 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         }
     }
     var captureIssue:InsertionIssue?
-    var rexClipboard: RexClipboard?
     var target: Insertion?
     var accessTimer: Timer?
     var notice: DispatchWorkItem?
@@ -166,11 +165,6 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         if let check { Task { @MainActor in await check.run(self) } }
     }
     @objc func focusChanged(_ note: Notification) {
-        if let owner = rexClipboard,
-           note.name != NSWorkspace.didActivateApplicationNotification ||
-               NSWorkspace.shared.frontmostApplication?.processIdentifier != owner.pid {
-            rexClipboard = nil
-        }
         if target != nil {captureIssue = .focus}
         target?.invalidate(.focus)
         target = nil
@@ -458,20 +452,12 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         do {
             try history.begin(entry)
             captureIssue = nil
-            rexClipboard = nil
             if let check {
                 recording = try check.record(to: file)
                 target = check.insertion?()
             } else {
                 let original = Editor.capture(allowReplacement:defaults.bool(forKey:"replaceSelection"),mode:insertionMode)?.insertion()
-                if original == nil {
-                    let current = NSWorkspace.shared.frontmostApplication
-                    let isRex = current?.bundleIdentifier == RexClipboard.bundle
-                    captureIssue = isRex ? .rexTerminal : (AXIsProcessTrusted() ? .unsupported : .permission)
-                    if isRex, defaults.bool(forKey:"rexCopyResult"), let current {
-                        rexClipboard = RexClipboard(pid:current.processIdentifier,version:NSPasteboard.general.changeCount)
-                    }
-                }
+                if original == nil { captureIssue = AXIsProcessTrusted() ? .unsupported : .permission }
                 let mic = try Microphone(file)
                 recording = .mic(mic)
                 target = original
@@ -549,7 +535,7 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
     }
     func finish(_ summary: String, result: Entry? = nil, phase: Phase? = nil) {
         recordingKey = nil
-        generation = UUID(); active = nil; target = nil; rexClipboard = nil
+        generation = UUID(); active = nil; target = nil
         task?.cancel(); task = nil
         accessTimer?.invalidate(); accessTimer = nil
         if let escape { UnregisterEventHotKey(escape); self.escape = nil }
@@ -724,18 +710,7 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
     precondition(!ChromeTextInsertion.genericAutocomplete("on",tag:"input",type:"password"))
     precondition(ChromeTextInsertion.customComposer(tag:"div",role:"AXTextArea",type:nil,ownEditableRoot:true,editable:true))
     precondition(!ChromeTextInsertion.customComposer(tag:"div",role:"AXTextArea",type:nil,ownEditableRoot:false,editable:true))
-    precondition(!EditorPolicy.accepts(bundle:RexClipboard.bundle,role:"AXTextArea",subrole:"",protected:false,composing:false,type:"textarea",identity:true))
-    let rexBoard = NSPasteboard.withUniqueName()
-    defer { rexBoard.releaseGlobally() }
-    rexBoard.clearContents()
-    precondition(rexBoard.setString("before",forType:.string))
-    let rex = RexClipboard(pid:42,version:rexBoard.changeCount)
-    precondition(!rex.copy("sample",to:rexBoard,activePID:43,activeBundle:RexClipboard.bundle))
-    precondition(rexBoard.string(forType:.string) == "before")
-    precondition(rex.copy("sample",to:rexBoard,activePID:42,activeBundle:RexClipboard.bundle))
-    precondition(!rex.copy("late",to:rexBoard,activePID:42,activeBundle:RexClipboard.bundle))
-    precondition(rexBoard.string(forType:.string) == "sample")
-    for bundle in EditorPolicy.native + ["com.google.Chrome",RexClipboard.bundle] {
+    for bundle in EditorPolicy.native + ["com.google.Chrome","com.superlogical.rex"] {
         precondition(!EditorPolicy.accepts(bundle:bundle,role:"AXTextArea",subrole:"",protected:true,composing:false,type:"textarea",identity:true))
         precondition(!EditorPolicy.accepts(bundle:bundle,role:"AXTextArea",subrole:"",protected:false,composing:true,type:"textarea",identity:true))
         precondition(!EditorPolicy.accepts(bundle:bundle,role:"AXTextArea",subrole:"",protected:false,composing:false,type:"textarea",identity:false))
