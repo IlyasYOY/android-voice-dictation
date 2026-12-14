@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
                 var settingsOpen by rememberSaveable { mutableStateOf(false) }
                 var offlineSettingsRequest by rememberSaveable { mutableStateOf(0) }
                 val historyUi = rememberHistoryUiState()
+                val vocabularyFileActions = rememberVocabularyFileActions()
                 val historyController: HistoryViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
                 val offlineModel by historyController.offlineModel.collectAsStateWithLifecycle()
                 val openAiMode = remember { io.github.ilyasyoy.voicedictation.session.OpenAiMode.get(applicationContext) }
@@ -163,6 +164,7 @@ class MainActivity : ComponentActivity() {
                     onDismiss = { historyOpen = false; model.refreshDraft() },
                     onOpenForDialog = { historyOpen = true },
                     recovery = recovery, controller = historyController, ui = historyUi, embedded = true,
+                    vocabularyFileActions = vocabularyFileActions,
                     sheetRegion = region, windowWidth = windowWidth, windowHeight = windowHeight,
                     onRecordsChanged = model::refreshDraft,
                     onOfflineSettings = { historyOpen = false; offlineSettingsRequest++ },

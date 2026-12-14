@@ -1,5 +1,7 @@
 package io.github.ilyasyoy.voicedictation.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -12,8 +14,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -30,13 +35,50 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ilyasyoy.voicedictation.R
 import io.github.ilyasyoy.voicedictation.data.*
 
+internal data class VocabularyFileActions(
+    val importWords: () -> Unit,
+    val exportWords: (List<String>) -> Unit,
+    val status: String?,
+)
+
+/** Registered once at the Activity's root, independently of the adaptive drawer and pane. */
 @Composable
-internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, quickAdd: Boolean = false) {
+internal fun rememberVocabularyFileActions(): VocabularyFileActions {
+    val model: VocabularyViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    var imported by remember { mutableStateOf<Int?>(null) }
+    var exported by remember { mutableStateOf(false) }
+    // Keep the bytes captured at the tap through pane changes and Activity recreation.
+    var pendingExport by rememberSaveable { mutableStateOf<ByteArray?>(null) }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { imported = null; exported = false; model.importWords(uri) { imported = it } }
+    }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+        val data = pendingExport
+        pendingExport = null
+        if (uri != null && data != null) {
+            imported = null; exported = false; model.exportWords(uri, data) { exported = true }
+        }
+    }
+    return VocabularyFileActions(
+        importWords = { importPicker.launch(arrayOf("text/plain", "application/octet-stream")) },
+        exportWords = { words ->
+            pendingExport = VocabularyTransfer.encode(words)
+            exportPicker.launch("voice-dictation-words.txt")
+        },
+        status = imported?.let { stringResource(R.string.words_import_added, it.toString()) }
+            ?: if (exported) stringResource(R.string.words_export_done) else null,
+    )
+}
+
+@Composable
+internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, quickAdd: Boolean = false,
+    fileActions: VocabularyFileActions? = null) {
     val model: VocabularyViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
     val state by model.state.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val issue by model.issue.collectAsStateWithLifecycle()
-    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd, model::deleteAll)
+    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd, model::deleteAll,
+        onImport = fileActions?.importWords, onExport = fileActions?.exportWords, transferStatus = fileActions?.status)
 }
 
 /** Same panel in the persistent pane and modal sheet. Rendering never starts capture or a request. */
@@ -44,7 +86,8 @@ internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, 
 internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: VocabularyIssue?, ui: HistoryUiState,
     onSave: (String?, String, () -> Unit) -> Unit, onDelete: (String) -> Unit, onReload: () -> Unit,
     modifier: Modifier = Modifier, onClearIssue: () -> Unit = {}, quickAdd: Boolean = false,
-    onDeleteAll: ((Set<String>, () -> Unit) -> Unit)? = null) {
+    onDeleteAll: ((Set<String>, () -> Unit) -> Unit)? = null,
+    onImport: (() -> Unit)? = null, onExport: ((List<String>) -> Unit)? = null, transferStatus: String? = null) {
     val focus = LocalFocusManager.current
     var confirming by remember { mutableStateOf<Set<String>?>(null) }
     val selected = ui.chosenWords.intersect(state.words.toSet())
@@ -81,11 +124,11 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
                 Text(stringResource(R.string.words_delete_selected), color = if (selected.isNotEmpty() && state.readable && !busy) MaterialTheme.colorScheme.error else LocalContentColor.current)
             }
         } else {
-        WordEntry(ui.wordInput, { ui.wordInput = it; onClearIssue() }, submit,
-            stringResource(R.string.words_new), stringResource(R.string.words_add), "words_add_input", "words_add",
-            enabled = state.readable, restoreFocus = ui.wordFocus == "add", onFocus = { ui.wordFocus = "add" },
-            canSubmit = !busy, quickAdd = quickAdd)
-            if (onDeleteAll != null && state.words.isNotEmpty() ) TextButton({
+            WordEntry(ui.wordInput, { ui.wordInput = it; onClearIssue() }, submit,
+                stringResource(R.string.words_new), stringResource(R.string.words_add), "words_add_input", "words_add",
+                enabled = state.readable, restoreFocus = ui.wordFocus == "add", onFocus = { ui.wordFocus = "add" },
+                canSubmit = !busy, quickAdd = quickAdd)
+            if (onDeleteAll != null && state.words.isNotEmpty()) TextButton({
                 ui.wordMenu = null
                 focus.clearFocus()
                 onClearIssue()
@@ -102,6 +145,7 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
             VocabularyIssue.CAPACITY -> R.string.words_capacity
             VocabularyIssue.MISSING -> R.string.words_missing
             VocabularyIssue.STORAGE -> R.string.words_storage
+            VocabularyIssue.FILE -> R.string.words_file_error
         }), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(vertical = 4.dp).testTag("words_error").semantics { liveRegion = LiveRegionMode.Polite })
         if (!state.readable || issue == VocabularyIssue.STORAGE) TextButton(onReload,
@@ -166,14 +210,68 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
             }
         }
     }
-    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("words_content")) {
-        val editorHeight = if (ui.choosingWords) 220.dp else if (LocalDensity.current.fontScale > 1.3f) 220.dp else 150.dp
-        val listHeight = maxOf(120.dp, maxHeight)
-        if (maxHeight < editorHeight) Column(Modifier.fillMaxSize().verticalScroll(ui.wordFormScroll)) {
-            // An exceptionally short IME/multiwindow viewport cannot fit a fixed editor plus list.
-            // Keep the inline form reachable by scrolling, without clipping Add behind the keyboard.
-            entry(); rows(Modifier.height(listHeight))
-        } else Column(Modifier.fillMaxSize()) { entry(); rows(Modifier.weight(1f)) }
+    val fileActions: @Composable () -> Unit = {
+        if (!quickAdd && (onExport != null || (onImport != null && !ui.choosingWords))) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).padding(end = 8.dp)) {
+                    if (transferStatus != null && issue == null) Text(transferStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
+                if (onImport != null && !ui.choosingWords) {
+                    VocabularyTransferButton(true, state.readable && !busy, onClick = onImport)
+                }
+                if (onExport != null) {
+                    VocabularyTransferButton(false, state.readable && !busy && (!ui.choosingWords || selected.isNotEmpty()),
+                        selectedOnly = ui.choosingWords) {
+                        onExport(if (ui.choosingWords) state.words.filter { it in selected } else state.words)
+                    }
+                }
+            }
+        }
+    }
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("words_content")) {
+        // Measure the fixed footer first; the editor adapts to the space left above it.
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val stackedEditor = LocalDensity.current.fontScale > 1.3f || maxWidth < 240.dp
+            val editorHeight = if (ui.choosingWords || stackedEditor) 220.dp else 150.dp
+            val listHeight = maxOf(120.dp, maxHeight)
+            if (maxHeight < editorHeight) {
+                Column(Modifier.fillMaxSize().verticalScroll(ui.wordFormScroll)) {
+                    entry(); rows(Modifier.height(listHeight))
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    entry(); rows(Modifier.weight(1f))
+                }
+            }
+        }
+        fileActions()
+    }
+}
+
+@Composable
+private fun VocabularyTransferButton(importing: Boolean, enabled: Boolean, selectedOnly: Boolean = false, onClick: () -> Unit) {
+    val label = stringResource(when {
+        importing -> R.string.words_import
+        selectedOnly -> R.string.words_export_selected
+        else -> R.string.words_export
+    })
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)
+        .testTag(if (importing) "words_import_file" else "words_export_file")
+        .semantics { contentDescription = label }) {
+        val color = LocalContentColor.current
+        Canvas(Modifier.size(22.dp)) {
+            val unit = size.width / 24f
+            fun segment(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(
+                color, Offset(x1 * unit, y1 * unit), Offset(x2 * unit, y2 * unit), 1.8f * unit, StrokeCap.Round,
+            )
+            segment(4f, 15f, 4f, 21f); segment(4f, 21f, 20f, 21f); segment(20f, 21f, 20f, 15f)
+            segment(12f, 3f, 12f, 16f)
+            val tip = if (importing) 16f else 3f
+            val shoulder = if (importing) 11f else 8f
+            segment(7f, shoulder, 12f, tip); segment(12f, tip, 17f, shoulder)
+        }
     }
 }
 

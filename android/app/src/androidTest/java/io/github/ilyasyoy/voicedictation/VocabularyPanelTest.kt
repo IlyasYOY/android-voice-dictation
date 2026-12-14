@@ -23,6 +23,26 @@ import org.junit.Test
 
 class VocabularyPanelTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun exportKeepsDictionaryOrderAndOnlyIncludesCheckedWords() {
+        val exports = mutableListOf<ByteArray>()
+        compose.setContent { VoiceDictationTheme {
+            VocabularyContent(VocabularyState(listOf("Neovim", "Parakeet", "Голосовой ввод"), true),
+                false, null, remember { HistoryUiState() }, { _, _, _ -> }, {}, {},
+                onDeleteAll = { _, _ -> }, onImport = {}, onExport = { exports += VocabularyTransfer.encode(it) })
+        } }
+        compose.onNodeWithTag("words_export_file").performClick()
+        compose.onNodeWithTag("words_select").performClick()
+        compose.onNodeWithTag("words_import_file").assertDoesNotExist()
+        compose.onNodeWithTag("words_export_file").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithText("Голосовой ввод").performClick()
+        compose.onNodeWithText("Neovim").performClick()
+        compose.onNodeWithTag("words_export_file").assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("Neovim\nParakeet\nГолосовой ввод\n", "Neovim\nГолосовой ввод\n"),
+                exports.map { it.decodeToString() })
+        }
+    }
+
     @Test fun selectAllAllowsDeselectBeforeConfirmedDeletion() {
         val removed = mutableListOf<Set<String>>()
         compose.setContent { VoiceDictationTheme {
@@ -131,10 +151,13 @@ class VocabularyPanelTest {
     @Test fun shortKeyboardViewportKeepsLargeFontAddReachableByScrolling() {
         compose.setContent { CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) { VoiceDictationTheme {
             val ui = rememberHistoryUiState()
-            Box(Modifier.requiredSize(320.dp, 160.dp)) {
-                VocabularyContent(VocabularyState(listOf("Neovim"), true), false, null, ui, { _, _, _ -> }, {}, {})
+            Box(Modifier.requiredSize(210.dp, 160.dp)) {
+                VocabularyContent(VocabularyState(listOf("Neovim"), true), false, null, ui, { _, _, _ -> }, {}, {},
+                    onImport = {}, onExport = {})
             }
         } } }
+        compose.onNodeWithTag("words_export_file").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("words_import_file").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("words_add_input").performTextInput("new word")
         compose.onNodeWithTag("words_add").performScrollTo().assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("words_add_input").assertTextContains("new word")

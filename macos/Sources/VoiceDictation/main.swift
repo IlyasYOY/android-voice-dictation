@@ -609,6 +609,30 @@ actor LocalSpeech {
 if CommandLine.arguments.dropFirst().first == "--check-access" {
     print("AX=\(AXIsProcessTrusted()) post=\(CGPreflightPostEventAccess()) capture=\(CGPreflightScreenCaptureAccess())")
 } else if CommandLine.arguments.contains("--self-test") {
+    do {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false,attributes:nil)
+        defer { try? FileManager.default.removeItem(at:folder) }
+        let vocabulary = try Vocabulary(directory:folder)
+        try vocabulary.update(nil,value:"Café")
+        let sharedFixture = Data("\u{FEFF} CAFE\u{301} \r\nдве строки\r\n\u{00A0}\r\nДВЕ СТРОКИ\r\nко\u{00AD}фе\r\n".utf8)
+        let imported = try vocabulary.importText(sharedFixture)
+        let repeated = try vocabulary.importText(sharedFixture)
+        precondition(imported == 2 && repeated == 0 && vocabulary.terms == ["Café","две строки","ко\u{00AD}фе"])
+        precondition(String(decoding:vocabulary.exportText(),as:UTF8.self) == "Café\nдве строки\nко\u{00AD}фе\n")
+        precondition(String(decoding:vocabulary.exportText(selection:["ко\u{00AD}фе","Café"]),as:UTF8.self) == "Café\nко\u{00AD}фе\n")
+        do {
+            _ = try vocabulary.importText(Data("new\n<invalid>\n".utf8))
+            preconditionFailure("Unexpectedly imported an invalid vocabulary")
+        } catch let error as CocoaError {
+            precondition(error.code == .fileReadCorruptFile)
+        }
+        let reopened = try Vocabulary(directory:folder)
+        precondition(reopened.terms == ["Café","две строки","ко\u{00AD}фе"])
+        try reopened.deleteAll(Set(reopened.terms))
+        precondition(reopened.terms.isEmpty)
+        print("PASS vocabulary UTF-8 transfer, merge and bulk delete")
+    }
     for (band,hz) in [100.0,200,330,600,900,1600,2600,4200,7600].enumerated() {
         let signal = (0..<1024).map { Float(0.25*sin(2*Double.pi*hz*Double($0)/24000)) }
         let analyzer = Spectrum(rate:24000)
