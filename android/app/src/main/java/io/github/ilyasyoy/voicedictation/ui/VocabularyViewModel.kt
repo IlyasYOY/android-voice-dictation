@@ -34,6 +34,7 @@ internal class VocabularyViewModel(application: Application) : AndroidViewModel(
     }
     fun delete(word: String) = delete(word) {}
     fun delete(word: String, onSuccess: () -> Unit) = mutate(onSuccess) { delete(word) }
+    fun deleteAll(words: Set<String>, onSuccess: () -> Unit) = mutate(onSuccess) { deleteAll(words) }
     fun reload() = mutate({}) { refresh(); snapshot() }
     private fun mutate(onSuccess: () -> Unit, action: VocabularyRepository.() -> Unit) {
         if (mutableBusy.value) return

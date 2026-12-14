@@ -23,6 +23,27 @@ import org.junit.Test
 
 class VocabularyPanelTest {
     @get:Rule val compose = createComposeRule()
+    @Test fun selectAllAllowsDeselectBeforeConfirmedDeletion() {
+        val removed = mutableListOf<Set<String>>()
+        compose.setContent { VoiceDictationTheme {
+            var vocabulary by remember { mutableStateOf(VocabularyState(listOf("Neovim", "Parakeet", "Codex"), true)) }
+            VocabularyContent(vocabulary, false, null, remember { HistoryUiState() }, { _, _, _ -> }, {}, {},
+                onDeleteAll = { selected, done ->
+                    removed += selected
+                    vocabulary = vocabulary.copy(words = vocabulary.words.filterNot { it in selected })
+                    done()
+                })
+        } }
+        compose.onNodeWithTag("words_select").performClick()
+        compose.onNodeWithTag("words_select_all").performClick()
+        compose.onNodeWithText("Neovim").performClick()
+        compose.onNodeWithTag("words_delete_selected").performClick()
+        compose.runOnIdle { assertTrue(removed.isEmpty()) }
+        compose.onNodeWithText("Delete").performClick()
+        compose.runOnIdle { assertEquals(listOf(setOf("Parakeet", "Codex")), removed) }
+        compose.onNodeWithText("Neovim").assertExists()
+    }
+
     @Test fun tabsInputCaretAndInlineEditorSurvivePanelRelocationAndSavedState() {
         val width = mutableStateOf(700.dp)
         val dark = mutableStateOf(true)

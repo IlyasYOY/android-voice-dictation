@@ -117,6 +117,14 @@ final class Vocabulary {
         var list = terms
         if let existing { list.removeAll { $0 == existing } }
         if let value { list.insert(value.trimmingCharacters(in:.whitespacesAndNewlines),at:0) }
+        try save(list)
+    }
+    func deleteAll(_ selected: Set<String>) throws {
+        guard !selected.isEmpty else { return }
+        guard selected.isSubset(of:Set(terms)) else { throw CocoaError(.fileNoSuchFile) }
+        try save(terms.filter { !selected.contains($0) })
+    }
+    private func save(_ list: [String]) throws {
         try Self.validate(list)
         try JSONEncoder().encode(list).write(to:file,options:.atomic)
         terms = list
@@ -126,6 +134,10 @@ final class Vocabulary {
 struct Home: View {
     @ObservedObject var app: DictationApp
     @Environment(\.colorScheme) var colors
+    @State private var selectingWords = false
+    @State private var selectedWords: Set<String> = []
+    @State private var deletion: Set<String> = []
+    @State private var confirmWordDeletion = false
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
@@ -276,26 +288,71 @@ struct Home: View {
             app.draft = ""; app.editing = nil; app.problem = ""
         } catch { app.problem = tr("Проверь слово, дубликаты и лимит 64 КБ.","Check the term, duplicates and the 64 KB limit.") }
     }
+    private func endWordSelection() {
+        selectingWords = false
+        selectedWords.removeAll()
+    }
+    private func deleteSelectedWords() {
+        guard let dictionary = app.dictionary else { return }
+        do {
+            try dictionary.deleteAll(deletion)
+            app.words = dictionary.terms
+            if let word = app.editing, deletion.contains(word) {
+                app.editing = nil
+                app.draft = ""
+            }
+            app.problem = ""
+            endWordSelection()
+        } catch {
+            app.problem = tr("Не удалось удалить выбранные слова.","Couldn't delete the selected words.")
+        }
+    }
     var vocabulary: some View {
-        VStack {
-            HStack {
-                TextField(tr("Слово или фраза","Word or phrase"),text:$app.draft).onSubmit { update(app.editing,app.draft) }
-                if app.editing != nil { Button(tr("Отмена","Cancel")) { app.draft = ""; app.editing = nil } }
-                Button(app.editing == nil ? tr("Добавить","Add") : tr("Сохранить","Save")) { update(app.editing,app.draft) }.disabled(app.draft.isEmpty)
+        let selection = selectedWords.intersection(app.words)
+        return VStack {
+            if selectingWords {
+                Text("\(selection.count) " + tr("выбрано","selected"))
+                HStack {
+                    Button(tr("Выбрать все","Select all")) { selectedWords = Set(app.words) }
+                        .disabled(selection.count == app.words.count)
+                    Button(tr("Удалить выбранные","Delete selected"),role:.destructive) {
+                        deletion = selection
+                        confirmWordDeletion = true
+                    }.disabled(selection.isEmpty || app.dictionary == nil)
+                    Button(tr("Отмена","Cancel")) { endWordSelection() }
+                }
+            } else {
+                HStack {
+                    TextField(tr("Слово или фраза","Word or phrase"),text:$app.draft).onSubmit { update(app.editing,app.draft) }
+                    if app.editing != nil { Button(tr("Отмена","Cancel")) { app.draft = ""; app.editing = nil } }
+                    Button(app.editing == nil ? tr("Добавить","Add") : tr("Сохранить","Save")) { update(app.editing,app.draft) }.disabled(app.draft.isEmpty)
+                    Button(tr("Выбрать","Select")) { app.problem = ""; selectingWords = true }
+                        .disabled(app.words.isEmpty || app.dictionary == nil)
+                }
             }
             if !app.problem.isEmpty { Text(app.problem).foregroundStyle(.red) }
             Text(LocalSpeech.boostingReady ? tr("Подсказки для OpenAI и Parakeet","Hints for OpenAI and Parakeet") : tr("Для подсказок на Mac скачай модель словаря в настройках.","Download the vocabulary model in Settings for on-device hints.")).font(.caption).foregroundStyle(.secondary)
             List(app.words,id:\.self) { word in
-                HStack {
+                if selectingWords {
+                    Toggle(word,isOn:Binding(get:{selectedWords.contains(word)},set:{ checked in
+                        if checked { selectedWords.insert(word) } else { selectedWords.remove(word) }
+                    })).toggleStyle(.checkbox)
+                } else { HStack {
                     Text(word)
                     Spacer()
                     Menu {
                         Button(tr("Изменить","Change")) { app.draft = word; app.editing = word }
                         Button(tr("Удалить","Delete"),role:.destructive) { update(word,nil) }
                     } label: { Image(systemName:"ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize().accessibilityLabel(tr("Действия со словом","Word actions"))
-                }
+                } }
             }.scrollContentBackground(.hidden)
         }.padding(.horizontal,16)
+            .alert(tr("Удалить выбранные слова?","Delete selected words?"),isPresented:$confirmWordDeletion) {
+                Button(tr("Отмена","Cancel"),role:.cancel) {}
+                Button(tr("Удалить","Delete"),role:.destructive) { deleteSelectedWords() }
+            } message: {
+                Text("\(deletion.count) " + tr("из словаря будет удалено.","selected entries will be removed from the vocabulary."))
+            }
     }
 }
 

@@ -246,4 +246,9 @@
     <string name="stats_openai">OpenAI</string>
     <string name="stats_parakeet">Parakeet</string>
     <string name="stats_fallback">OpenAI → Parakeet</string>
+    <string name="words_select">Выбрать</string>
+    <string name="words_select_all">Выбрать все</string>
+    <string name="words_selected_count">Выбрано: %1$d</string>
+    <string name="words_delete_selected">Удалить выбранные</string>
+    <string name="words_delete_selected_confirm">Удалить выбранные записи из словаря? Количество: %1$d.</string>
 </resources>

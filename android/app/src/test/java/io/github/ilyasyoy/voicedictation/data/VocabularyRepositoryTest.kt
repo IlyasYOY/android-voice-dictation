@@ -85,6 +85,17 @@ class VocabularyRepositoryTest {
         file.writeBytes(committed); dictionary.refresh()
         assertEquals(listOf("committed"), dictionary.snapshot())
     }
+    @Test fun `bulk delete is atomic and refuses stale selections`() {
+        val dictionary = store()
+        listOf("One", "Two", "Three").forEach(dictionary::add)
+        failure(VocabularyIssue.MISSING) { dictionary.deleteAll(setOf("One", "Missing")) }
+        assertEquals(listOf("One", "Two", "Three"), store().snapshot())
+        dictionary.deleteAll(setOf("One", "Three"))
+        assertEquals(listOf("Two"), store().snapshot())
+        dictionary.deleteAll(dictionary.snapshot().toSet())
+        assertEquals(emptyList<String>(), store().snapshot())
+    }
+
     @Test fun `snapshot is independent of later CRUD and includes all words without truncation`() {
         val dictionary = store(); dictionary.add("first")
         val first = dictionary.snapshot(); dictionary.add("second")
