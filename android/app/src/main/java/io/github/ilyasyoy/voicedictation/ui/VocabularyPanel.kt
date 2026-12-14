@@ -214,19 +214,23 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
             }
         }
     }
-    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("words_content")) {
-        val editorHeight = if (ui.choosingWords) 220.dp else if (LocalDensity.current.fontScale > 1.3f) 220.dp else 150.dp
-        val availableHeight = maxHeight
-        val listHeight = maxOf(120.dp, availableHeight)
-        Column(Modifier.fillMaxSize()) {
-            if (availableHeight < editorHeight) Column(Modifier.weight(1f).verticalScroll(ui.wordFormScroll)) {
-                // Keep the form reachable in a short IME or multiwindow viewport.
-                entry(); rows(Modifier.height(listHeight))
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("words_content")) {
+        // Measure the fixed footer first; the editor adapts to the space left above it.
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            val stackedEditor = LocalDensity.current.fontScale > 1.3f || maxWidth < 240.dp
+            val editorHeight = if (ui.choosingWords || stackedEditor) 220.dp else 150.dp
+            val listHeight = maxOf(120.dp, maxHeight)
+            if (maxHeight < editorHeight) {
+                Column(Modifier.fillMaxSize().verticalScroll(ui.wordFormScroll)) {
+                    entry(); rows(Modifier.height(listHeight))
+                }
             } else {
-                entry(); rows(Modifier.weight(1f))
+                Column(Modifier.fillMaxSize()) {
+                    entry(); rows(Modifier.weight(1f))
+                }
             }
-            fileActions()
         }
+        fileActions()
     }
 }
 
