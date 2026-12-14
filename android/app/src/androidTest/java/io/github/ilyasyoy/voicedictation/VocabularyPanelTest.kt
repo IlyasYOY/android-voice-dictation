@@ -39,7 +39,7 @@ class VocabularyPanelTest {
         compose.onNodeWithText("Neovim").performClick()
         compose.onNodeWithTag("words_delete_selected").performClick()
         compose.runOnIdle { assertTrue(removed.isEmpty()) }
-        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithTag("words_confirm_delete").performClick()
         compose.runOnIdle { assertEquals(listOf(setOf("Parakeet", "Codex")), removed) }
         compose.onNodeWithText("Neovim").assertExists()
     }
