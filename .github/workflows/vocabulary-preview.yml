@@ -45,7 +45,10 @@ jobs:
       - name: Start disposable software emulator
         run: |
           image='system-images;android-30;google_apis;x86_64'
-          sdkmanager --install "$image" </dev/null
+          sdk_bin=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)
+          test -x "$sdk_bin"
+          export PATH="$(dirname "$sdk_bin"):$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          "$sdk_bin" --install "$image" </dev/null
           printf 'no\n' | avdmanager create avd -n vocab-preview -k "$image"
           emulator -avd vocab-preview -no-window -no-audio -no-snapshot -no-boot-anim -accel off -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 360 adb wait-for-device
@@ -56,6 +59,7 @@ jobs:
           done
       - name: Capture real Android views
         run: |
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
           adb install android/app/build/outputs/apk/debug/app-debug.apk
           adb install android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           pkg=io.github.ilyasyoy.voicedictation

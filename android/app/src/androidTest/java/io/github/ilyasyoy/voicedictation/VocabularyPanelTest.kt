@@ -39,7 +39,7 @@ class VocabularyPanelTest {
         compose.onNodeWithText("Neovim").performClick()
         compose.onNodeWithTag("words_delete_selected").performClick()
         compose.runOnIdle { assertTrue(removed.isEmpty()) }
-        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithTag("words_confirm_delete").performClick()
         compose.runOnIdle { assertEquals(listOf(setOf("Parakeet", "Codex")), removed) }
         compose.onNodeWithText("Neovim").assertExists()
     }
@@ -81,7 +81,7 @@ class VocabularyPanelTest {
         take("android-selection")
         compose.onNodeWithTag("words_delete_selected").performClick()
         take("android-delete-confirm")
-        compose.onNodeWithText("Delete").performClick()
+        compose.onNodeWithTag("words_confirm_delete").performClick()
         compose.runOnIdle { assertEquals(listOf("Neovim"), store.snapshot()) }
         compose.onNodeWithText("Dictionary file").performClick()
         take("android-file-menu")
