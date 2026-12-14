@@ -28,6 +28,10 @@ test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Contents/Inf
   io.github.ilyasyoy.voicedictation.mac
 /usr/bin/codesign --verify --strict "$app"
 /usr/bin/lipo "$app/Contents/MacOS/VoiceDictation" -verify_arch arm64
+# The temporary parent stays private. The mounted app directories should be
+# traversable even when the downloader is not the runner's user.
+chmod 755 "$tmp/payload"
+find "$app" -type d -exec chmod 755 {} +
 ln -s /Applications "$tmp/payload/Applications"
 
 /usr/bin/hdiutil create -srcfolder "$tmp/payload" -volname "Voice Dictation" \
