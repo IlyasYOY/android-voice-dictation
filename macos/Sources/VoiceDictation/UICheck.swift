@@ -1187,6 +1187,16 @@ final class UICheck {
         try require(app.dot.phase == .idle && history.rows.first?.result == english &&
                     pasteboard.string(forType:.string) == english, "Copy notice expires without losing history or writing again")
 
+        let removable = Entry(id:UUID(),date:Date(),text:"Synthetic disposable result")
+        try history.save(removable)
+        app.flash("Synthetic copy notice",result:removable,phase:.copyReady)
+        try require(app.dot.phase == .copyReady && app.copyID == removable.id, "Pending disposable result")
+        try app.deleteRecording(removable.id)
+        try require(app.dot.phase == .idle && app.copyID == nil &&
+                    !history.rows.contains(where: { $0.id == removable.id }), "Deletion immediately dismisses pending Copy")
+        app.copyResult()
+        try require(pasteboard.string(forType:.string) == english, "Deleted result cannot overwrite the clipboard")
+
         sample = "ru"
         try await hold(app)
         try require(app.recording != nil, "Held key")
