@@ -42,3 +42,7 @@ export RUNNER_TEMP="$d"
 /usr/bin/ditto -x -k "$d/output.zip" "$d/out"
 /usr/bin/codesign --verify --strict -R="identifier = \"io.github.ilyasyoy.voicedictation.mac\" and certificate leaf = H\"$MACOS_SIGNING_LEAF_SHA1\"" "$d/out/Voice Dictation.app"
 echo "PASS synthetic macOS signing with the expected leaf and no app launch"
+
+# Packaging uses the verified ZIP after the signer has exited; no private input.
+unset MACOS_SIGNING_P12 MACOS_SIGNING_P12_PASSWORD MACOS_SIGNING_LEAF_SHA1
+/bin/bash "$controller/macos/package-dmg.sh" "$d/output.zip" "$d/Voice Dictation.dmg"
