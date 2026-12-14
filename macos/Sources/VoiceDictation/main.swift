@@ -719,6 +719,12 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
     precondition(!fallbackAllowed(web:true))
     precondition(!fallbackAllowed(web:true,tag:"input",attributes:["type":"password"]))
     precondition(!fallbackAllowed(web:true,tag:"input",attributes:["autocomplete":"one-time-code"]))
+    precondition(Editor.safeRexPaste("Rex: Юникод 🦜"))
+    for rejected in [" ", "one\ntwo", "one\rtwo", "one\ttwo", "one\u{001b}[201~two",
+                     "one\u{0085}two", "one\u{2028}two", "one\u{2029}two",
+                     String(repeating:"x",count:32 * 1024 + 1)] {
+        precondition(!Editor.safeRexPaste(rejected))
+    }
     precondition(ChromeTextInsertion.genericAutocomplete("on",tag:"input",type:"search"))
     precondition(!ChromeTextInsertion.genericAutocomplete("one-time-code",tag:"input",type:"text"))
     precondition(!ChromeTextInsertion.genericAutocomplete("on",tag:"input",type:"password"))

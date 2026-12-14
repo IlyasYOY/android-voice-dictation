@@ -77,7 +77,8 @@ final class Insertion {
         guard !Task.isCancelled else {return .skipped}
         if let editor = pasteTarget {
             guard let value = prepare(text,inlineWord:inlineWord) else {return .skipped}
-            guard !editor.singleLine || value.rangeOfCharacter(from:.newlines) == nil else {
+            guard (!editor.singleLine || value.rangeOfCharacter(from:.newlines) == nil),
+                  (!editor.rexPane || Editor.safeRexPaste(value)) else {
                 invalidate(.unsupported); return .skipped
             }
             guard let send = TemporaryPaste.commandV(pid:editor.pid) else {
@@ -173,6 +174,79 @@ struct Editor {
     // A compatibility-only target must never read context for recognition.
     let insertionOnly: Bool
     let genericPaste: Bool
+    let rexPane: Bool
+
+    // A terminal can interpret a newline as Enter. Keep the compatibility
+    // path to plain, single-line data; leave other transcripts in history.
+    static func safeRexPaste(_ text: String) -> Bool {
+        !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
+            text.utf8.count <= 32 * 1024 &&
+            !text.unicodeScalars.contains {
+                $0.value < 32 || (127...159).contains($0.value) ||
+                    $0.value == 0x2028 || $0.value == 0x2029
+            }
+    }
+
+
+    // Rex can reuse the same AX text area's identity on tab switches. Match
+    // the selected native radio button as well, without reading names or text.
+    private static func rexTab(_ window:AXUIElement) -> AXUIElement? {
+        var queue = [window]
+        var offset = 0
+        var selected:AXUIElement?
+        while offset < queue.count {
+            guard offset < 100 else {return nil}
+            let node=queue[offset]
+            offset += 1
+            let role=attr(node,kAXRoleAttribute) as? String
+            if role == kAXRadioButtonRole {
+                if attr(node,kAXSelectedAttribute) as? Bool == true {
+                    guard selected == nil else {return nil}
+                    selected=node
+                }
+                continue
+            }
+            if role == kAXTextAreaRole || role == kAXTextFieldRole ||
+                role == "AXWebArea" || role == kAXOutlineRole || role == kAXScrollAreaRole {continue}
+            guard let children=attr(node,kAXChildrenAttribute) as? [AXUIElement] else {continue}
+            guard children.count <= 100 - queue.count else {return nil}
+            queue.append(contentsOf:children)
+        }
+        return selected
+    }
+
+    private static func captureRex() -> Editor? {
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled(),
+              CGSessionCopyCurrentDictionary().map({
+                  ($0 as NSDictionary)["CGSSessionScreenIsLocked"] as? Bool != true
+              }) == true,
+              let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier == "com.superlogical.rex" else {return nil}
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root,0.18)
+        guard let window = element(attr(root,kAXFocusedWindowAttribute)),
+              attr(window,kAXSubroleAttribute) as? String == kAXStandardWindowSubrole,
+              attr(window,kAXModalAttribute) as? Bool != true,
+              let tab = rexTab(window),
+              let field = element(attr(root,kAXFocusedUIElementAttribute)),
+              let owner = element(attr(field,kAXWindowAttribute)),CFEqual(owner,window),
+              attr(field,kAXRoleAttribute) as? String == kAXTextAreaRole,
+              attr(field,kAXEnabledAttribute) as? Bool != false,
+              attr(field,"AXReadOnly") as? Bool != true,
+              attr(field,"AXProtectedContent") as? Bool != true,
+              (attr(field,kAXSubroleAttribute) as? String ?? "").isEmpty,
+              attr(field,kAXInsertionPointLineNumberAttribute) as? Int != nil,
+              let count = attr(field,kAXNumberOfCharactersAttribute) as? Int,
+              let raw = attr(field,kAXSelectedTextRangeAttribute),
+              CFGetTypeID(raw) == AXValueGetTypeID() else {return nil}
+        var position = CFRange()
+        guard AXValueGetValue(raw as! AXValue,.cfRange,&position),
+              safeRange(position,length:count,allowReplacement:false) else {return nil}
+        return Editor(pid:app.processIdentifier,window:window,field:field,caret:position,length:count,
+                      scope:tab,identity:0,singleLine:true,writeAttribute:kAXSelectedTextAttribute,
+                      hasRange:true,method:.paste,addressBar:false,insertionOnly:true,genericPaste:false,rexPane:true)
+    }
+
     private static func ancestor(_ field:AXUIElement,role:String) -> AXUIElement? {
         var node = field
         for _ in 0..<18 {
@@ -231,7 +305,13 @@ struct Editor {
     }
 
     static func capture(allowReplacement:Bool = false,mode:InsertionMode = .automatic,forContext:Bool = false) -> Editor? {
-        let start = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let app = NSWorkspace.shared.frontmostApplication
+        let start = app?.processIdentifier
+        if app?.bundleIdentifier == "com.superlogical.rex" {
+            guard !forContext,mode == .automatic || mode == .paste,
+                  let editor = captureRex(),editor.pid == start else {return nil}
+            return editor
+        }
         var initialField: AXUIElement?
         if !forContext, (mode == .automatic || mode == .paste), let start, AXIsProcessTrusted() {
             let root = AXUIElementCreateApplication(start)
@@ -382,12 +462,13 @@ struct Editor {
         }
         return Editor(pid:app.processIdentifier,window:window,field:field,caret:position,length:length,
                       scope:scope,identity:identity,singleLine:role != kAXTextAreaRole,writeAttribute:writeAttribute,
-                      hasRange:ranged,method:method,addressBar:addressBar,insertionOnly:insertionOnly,genericPaste:genericPaste)
+                      hasRange:ranged,method:method,addressBar:addressBar,insertionOnly:insertionOnly,genericPaste:genericPaste,rexPane:false)
     }
     private func sameField(_ other:Editor) -> Bool {
         pid == other.pid && CFEqual(window,other.window) && CFEqual(field,other.field) &&
         CFEqual(scope,other.scope) && identity == other.identity && addressBar == other.addressBar &&
-        singleLine == other.singleLine && insertionOnly == other.insertionOnly && genericPaste == other.genericPaste
+        singleLine == other.singleLine && insertionOnly == other.insertionOnly &&
+        genericPaste == other.genericPaste && rexPane == other.rexPane
     }
     func matches(_ other: Editor?) -> Bool {
         guard let other else {return false}
@@ -395,7 +476,9 @@ struct Editor {
             caret.location == other.caret.location && caret.length == other.caret.length
     }
     func confirmPaste(_ text:String) -> Bool {
-        guard hasRange,
+        // A terminal AX text area describes its display, not the editor's
+        // buffer. Do not read it back or claim that the paste was confirmed.
+        guard !rexPane,hasRange,
               let after = Self.captureTarget(allowReplacement:false,mode:.paste,forContext:false,genericPaste:genericPaste),
               sameField(after) else { return false }
         // Verify a compatibility-only paste from the caret and length alone.
@@ -436,7 +519,10 @@ struct Editor {
         let replacing = caret.length > 0
         let session = Insertion(insideText:!addressBar && !replacing && caret.location > 0 && caret.location < length,
                                 hint:readable && !replacing ? self.hint : nil,
-                                matches: { self.matches(Self.captureTarget(allowReplacement:replacing,mode:method,forContext:false,genericPaste:genericPaste)) }, write: { text in
+                                matches: {
+            self.matches(rexPane ? Self.captureRex() : Self.captureTarget(
+                allowReplacement:replacing,mode:method,forContext:false,genericPaste:genericPaste))
+        }, write: { text in
             if singleLine && text.rangeOfCharacter(from:.newlines) != nil { return .skipped }
             if writeAttribute == kAXValueAttribute {
                 guard length == 0,caret.location == 0,caret.length == 0,
