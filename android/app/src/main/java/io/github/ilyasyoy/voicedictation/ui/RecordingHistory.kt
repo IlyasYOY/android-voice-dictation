@@ -101,7 +101,8 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
     onDraftEdit: ((String) -> Unit)? = null, onDraftClear: (() -> Unit)? = null,
     sheetRegion: HistoryRegion? = null, windowWidth: Float = 0f, windowHeight: Float = 0f,
     onOpenForDialog: () -> Unit = {}, embedded: Boolean = false, onOfflineSettings: (() -> Unit)? = null,
-    selection: HistoryWidgetSelection? = null, onSelectionShown: (HistoryWidgetSelection) -> Unit = {}) {
+    selection: HistoryWidgetSelection? = null, onSelectionShown: (HistoryWidgetSelection) -> Unit = {},
+    vocabularyFileActions: VocabularyFileActions? = null) {
     val pendingDialog = recovery.records.any { it.id == ui.deleteId } || ui.deleteId == SAVED_TEXT_DELETE_ID || ui.limitOpen
     val visible = wide || LocalHistoryContentVisible.current || pendingDialog
     LaunchedEffect(wide, pendingDialog, open) { if (!wide && pendingDialog && !open) onOpenForDialog() }
@@ -128,7 +129,7 @@ internal fun HistoryPresentation(wide: Boolean, open: Boolean, onDismiss: () -> 
         if (visible) {
         HistoryPanel(ui, onWordsSelected = { controller.background() },
             modifier = Modifier.fillMaxHeight(),
-            words = { VocabularyPanel(ui, it) }, history = { modifier -> Box(modifier) {
+            words = { VocabularyPanel(ui, it, fileActions = vocabularyFileActions) }, history = { modifier -> Box(modifier) {
         RecordingHistory(recovery, playing,
             audioAvailable = { id -> repository?.audio(id)?.let { it.isFile && it.length() > 0 } == true },
             onPlay = controller::play, onRetry = controller::retry,

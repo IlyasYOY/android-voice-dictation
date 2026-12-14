@@ -35,15 +35,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.ilyasyoy.voicedictation.R
 import io.github.ilyasyoy.voicedictation.data.*
 
+internal data class VocabularyFileActions(
+    val importWords: () -> Unit,
+    val exportWords: (List<String>) -> Unit,
+    val status: String?,
+)
+
+/** Registered once at the Activity's root, independently of the adaptive drawer and pane. */
 @Composable
-internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, quickAdd: Boolean = false) {
+internal fun rememberVocabularyFileActions(): VocabularyFileActions {
     val model: VocabularyViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val state by model.state.collectAsStateWithLifecycle()
-    val busy by model.busy.collectAsStateWithLifecycle()
-    val issue by model.issue.collectAsStateWithLifecycle()
     var imported by remember { mutableStateOf<Int?>(null) }
     var exported by remember { mutableStateOf(false) }
-    // Capture the exact words before opening the picker, also across Activity recreation.
+    // Keep the bytes captured at the tap through pane changes and Activity recreation.
     var pendingExport by rememberSaveable { mutableStateOf<ByteArray?>(null) }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { imported = null; exported = false; model.importWords(uri) { imported = it } }
@@ -55,14 +59,26 @@ internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, 
             imported = null; exported = false; model.exportWords(uri, data) { exported = true }
         }
     }
-    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd, model::deleteAll,
-        onImport = { importPicker.launch(arrayOf("text/plain", "application/octet-stream")) },
-        onExport = { words ->
+    return VocabularyFileActions(
+        importWords = { importPicker.launch(arrayOf("text/plain", "application/octet-stream")) },
+        exportWords = { words ->
             pendingExport = VocabularyTransfer.encode(words)
             exportPicker.launch("voice-dictation-words.txt")
         },
-        transferStatus = imported?.let { stringResource(R.string.words_import_added, it.toString()) }
-            ?: if (exported) stringResource(R.string.words_export_done) else null)
+        status = imported?.let { stringResource(R.string.words_import_added, it.toString()) }
+            ?: if (exported) stringResource(R.string.words_export_done) else null,
+    )
+}
+
+@Composable
+internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, quickAdd: Boolean = false,
+    fileActions: VocabularyFileActions? = null) {
+    val model: VocabularyViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val state by model.state.collectAsStateWithLifecycle()
+    val busy by model.busy.collectAsStateWithLifecycle()
+    val issue by model.issue.collectAsStateWithLifecycle()
+    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd, model::deleteAll,
+        onImport = fileActions?.importWords, onExport = fileActions?.exportWords, transferStatus = fileActions?.status)
 }
 
 /** Same panel in the persistent pane and modal sheet. Rendering never starts capture or a request. */
