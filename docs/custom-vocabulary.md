@@ -4,6 +4,8 @@ Selected design A: `History` / `Words` segmented tabs live only inside the exist
 
 Panel selection, unfinished add/edit text, caret and both scroll positions are held above the compact/wide branch and restored across configuration changes. Text is saved in Activity instance state, never credentials. Closed sheets clear focus; a relocated input requests its previous focus. The keyboard reduces the safe viewport and the list scrolls underneath the input. In exceptionally short multiwindow/IME viewports the inline form itself can scroll to keep Add reachable. Compact uses one continuous standard drawer; see [adaptive layout](adaptive-history.md).
 
+Use **Select** to enter selection mode, then mark individual entries or choose **Select all**. **Delete selected** confirms the current count before either app removes the chosen entries in a single write. Single-word actions remain available outside selection mode.
+
 ## Data and requests
 
 `VocabularyRepository` owns `noBackupFilesDir/vocabulary-v1/words.properties`, a versioned ledger independent of history and the encrypted key. Upgrade from versions without a dictionary starts empty and touches neither store. It uses the existing sync/staging/atomic-rename commit boundary. Invalid, unreadable or future schemas are blocked from editing/upload rather than overwritten. A failed commit rereads disk, including the case where rename succeeded before directory sync failed. Reload is explicit; failed input stays in the editor. A leftover staging file cannot replace the last commit.

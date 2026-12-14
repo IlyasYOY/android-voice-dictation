@@ -1,6 +1,8 @@
 package io.github.ilyasyoy.voicedictation.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,24 +36,64 @@ internal fun VocabularyPanel(ui: HistoryUiState, modifier: Modifier = Modifier, 
     val state by model.state.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val issue by model.issue.collectAsStateWithLifecycle()
-    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd)
+    VocabularyContent(state, busy, issue, ui, model::save, model::delete, model::reload, modifier, model::clearIssue, quickAdd, model::deleteAll)
 }
 
 /** Same panel in the persistent pane and modal sheet. Rendering never starts capture or a request. */
 @Composable
 internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: VocabularyIssue?, ui: HistoryUiState,
     onSave: (String?, String, () -> Unit) -> Unit, onDelete: (String) -> Unit, onReload: () -> Unit,
-    modifier: Modifier = Modifier, onClearIssue: () -> Unit = {}, quickAdd: Boolean = false) {
+    modifier: Modifier = Modifier, onClearIssue: () -> Unit = {}, quickAdd: Boolean = false,
+    onDeleteAll: ((Set<String>, () -> Unit) -> Unit)? = null) {
     val focus = LocalFocusManager.current
+    var confirming by remember { mutableStateOf<Set<String>?>(null) }
+    val selected = ui.chosenWords.intersect(state.words.toSet())
+    fun leaveSelection() {
+        ui.choosingWords = false
+        ui.chosenWords = emptySet()
+    }
+    confirming?.let { captured ->
+        AlertDialog(
+            onDismissRequest = { confirming = null },
+            title = { Text(stringResource(R.string.words_delete_selected)) },
+            text = { Text(stringResource(R.string.words_delete_selected_confirm, captured.size.toString())) },
+            dismissButton = { TextButton({ confirming = null }) { Text(stringResource(android.R.string.cancel)) } },
+            confirmButton = { TextButton({
+                confirming = null
+                onDeleteAll?.invoke(captured, ::leaveSelection)
+            }, enabled = !busy, modifier = Modifier.testTag("words_confirm_delete")) { Text(stringResource(R.string.words_delete_selected)) } },
+        )
+    }
     val submit = {
         val submitted = ui.wordInput.text
         onSave(null, submitted) { if (ui.wordInput.text == submitted) ui.wordInput = TextFieldValue() }
     }
     val entry: @Composable () -> Unit = {
+        if (onDeleteAll != null && ui.choosingWords) {
+            Text(stringResource(R.string.words_selected_count, selected.size.toString()), Modifier.testTag("words_selected_count"))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton({ ui.chosenWords = state.words.toSet() }, enabled = state.readable && !busy && selected.size < state.words.size,
+                    modifier = Modifier.testTag("words_select_all")) { Text(stringResource(R.string.words_select_all)) }
+                TextButton(::leaveSelection, enabled = !busy) { Text(stringResource(android.R.string.cancel)) }
+            }
+            TextButton({ confirming = selected }, enabled = state.readable && !busy && selected.isNotEmpty(),
+                modifier = Modifier.testTag("words_delete_selected")) {
+                Text(stringResource(R.string.words_delete_selected), color = if (selected.isNotEmpty() && state.readable && !busy) MaterialTheme.colorScheme.error else LocalContentColor.current)
+            }
+        } else {
         WordEntry(ui.wordInput, { ui.wordInput = it; onClearIssue() }, submit,
             stringResource(R.string.words_new), stringResource(R.string.words_add), "words_add_input", "words_add",
             enabled = state.readable, restoreFocus = ui.wordFocus == "add", onFocus = { ui.wordFocus = "add" },
             canSubmit = !busy, quickAdd = quickAdd)
+            if (onDeleteAll != null && state.words.isNotEmpty() ) TextButton({
+                ui.wordMenu = null
+                focus.clearFocus()
+                onClearIssue()
+                ui.choosingWords = true
+            }, enabled = state.readable && !busy, modifier = Modifier.testTag("words_select")) {
+                Text(stringResource(R.string.words_select))
+            }
+        }
         val error = if (!state.readable && !busy) VocabularyIssue.STORAGE else issue
         if (error != null) Text(stringResource(when (error) {
             VocabularyIssue.EMPTY -> R.string.words_empty_error
@@ -74,9 +116,16 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
             items(state.words, key = { "word:$it" }) { word ->
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        val selection = ui.choosingWords && onDeleteAll != null
+                        val checked = word in selected
+                        val rowModifier = if (selection) Modifier.fillMaxWidth().toggleable(
+                            value = checked, enabled = state.readable && !busy, role = Role.Checkbox,
+                            onValueChange = { ui.chosenWords = if (it) selected + word else selected - word },
+                        ) else Modifier.fillMaxWidth()
+                        Row(rowModifier, verticalAlignment = Alignment.CenterVertically) {
+                            if (selection) Checkbox(checked, onCheckedChange = null, modifier = Modifier.padding(end = 8.dp))
                             Text(word, Modifier.weight(1f).padding(vertical = 8.dp), style = MaterialTheme.typography.bodyLarge)
-                            Box {
+                            if (!selection) Box {
                                 val label = stringResource(R.string.words_options, word)
                                 IconButton({ ui.wordMenu = word }, enabled = !busy,
                                     modifier = Modifier.size(48.dp).testTag("word_menu_$word").semantics { contentDescription = label }) {
@@ -96,7 +145,7 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
                                 }
                             }
                         }
-                        if (ui.editingWord == word) {
+                        if (ui.editingWord == word && !selection) {
                             val save = {
                                 val submitted = ui.wordEdit.text
                                 onSave(word, submitted) {
@@ -118,7 +167,7 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
         }
     }
     BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("words_content")) {
-        val editorHeight = if (LocalDensity.current.fontScale > 1.3f) 180.dp else 104.dp
+        val editorHeight = if (ui.choosingWords) 220.dp else if (LocalDensity.current.fontScale > 1.3f) 220.dp else 150.dp
         val listHeight = maxOf(120.dp, maxHeight)
         if (maxHeight < editorHeight) Column(Modifier.fillMaxSize().verticalScroll(ui.wordFormScroll)) {
             // An exceptionally short IME/multiwindow viewport cannot fit a fixed editor plus list.

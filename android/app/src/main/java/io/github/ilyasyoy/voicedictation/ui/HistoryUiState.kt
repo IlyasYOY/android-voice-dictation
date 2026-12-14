@@ -19,11 +19,13 @@ internal class HistoryUiState(val list: LazyListState = LazyListState(), val wor
     var wordInput by mutableStateOf(TextFieldValue())
     var editingWord by mutableStateOf<String?>(null)
     var wordEdit by mutableStateOf(TextFieldValue())
+    var choosingWords by mutableStateOf(false)
+    var chosenWords by mutableStateOf(emptySet<String>())
     var wordMenu by mutableStateOf<String?>(null)
     var wordFocus by mutableStateOf<String?>(null)
     fun toggle(id: String) { if (!expanded.remove(id)) expanded.add(id) }
     fun closeTransient() {
-        deleteId = null; limitOpen = false; wordMenu = null; wordFocus = null
+        deleteId = null; limitOpen = false; wordMenu = null; wordFocus = null; choosingWords = false; chosenWords = emptySet()
     }
     companion object {
         val Saver = listSaver<HistoryUiState, Any>(

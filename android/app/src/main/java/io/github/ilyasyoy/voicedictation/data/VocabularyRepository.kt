@@ -44,6 +44,14 @@ internal class VocabularyRepository(private val directory: File, private val com
         if (original !in words) throw VocabularyFailure(VocabularyIssue.MISSING)
         words - original
     }
+    /** Reject stale selections before writing; all selected terms are removed in one commit. */
+    @Synchronized fun deleteAll(selected: Set<String>) {
+        if (selected.isEmpty()) return
+        change { words ->
+            if (!words.containsAll(selected)) throw VocabularyFailure(VocabularyIssue.MISSING)
+            words.filterNot { it in selected }
+        }
+    }
     private fun change(transform: (List<String>) -> List<String>) {
         val next = transform(snapshot())
         if (next.sumOf { it.toByteArray(Charsets.UTF_8).size.toLong() } > MAX_WORD_BYTES) throw VocabularyFailure(VocabularyIssue.CAPACITY)
