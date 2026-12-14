@@ -56,7 +56,10 @@ internal class VocabularyRepository(private val directory: File, private val com
         val original = snapshot()
         val keys = original.mapTo(HashSet(), ::identity)
         val additions = incoming.mapNotNull { input ->
-            val word = validated(input, emptyList())
+            val word = try { validated(input, emptyList()) } catch (failure: VocabularyFailure) {
+                if (failure.issue == VocabularyIssue.EMPTY) return@mapNotNull null
+                throw failure
+            }
             word.takeIf { keys.add(identity(it)) }
         }
         if (additions.isNotEmpty()) change { it + additions }

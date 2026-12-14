@@ -615,9 +615,11 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
         defer { try? FileManager.default.removeItem(at:folder) }
         let vocabulary = try Vocabulary(directory:folder)
         try vocabulary.update(nil,value:"Café")
-        let imported = try vocabulary.importText(Data("\u{FEFF} CAFE\u{301} \r\nдва слова\r\nДВА СЛОВА\r\n".utf8))
-        precondition(imported == 1 && vocabulary.terms == ["Café","два слова"])
-        precondition(String(decoding:vocabulary.exportText(),as:UTF8.self) == "Café\nдва слова\n")
+        let sharedFixture = Data("\u{FEFF} CAFE\u{301} \r\nдве строки\r\n\u{00A0}\r\nДВЕ СТРОКИ\r\nко\u{00AD}фе\r\n".utf8)
+        let imported = try vocabulary.importText(sharedFixture)
+        let repeated = try vocabulary.importText(sharedFixture)
+        precondition(imported == 2 && repeated == 0 && vocabulary.terms == ["Café","две строки","ко\u{00AD}фе"])
+        precondition(String(decoding:vocabulary.exportText(),as:UTF8.self) == "Café\nдве строки\nко\u{00AD}фе\n")
         do {
             _ = try vocabulary.importText(Data("new\n<invalid>\n".utf8))
             preconditionFailure("Unexpectedly imported an invalid vocabulary")
@@ -625,7 +627,7 @@ if CommandLine.arguments.dropFirst().first == "--check-access" {
             precondition(error.code == .fileReadCorruptFile)
         }
         let reopened = try Vocabulary(directory:folder)
-        precondition(reopened.terms == ["Café","два слова"])
+        precondition(reopened.terms == ["Café","две строки","ко\u{00AD}фе"])
         try reopened.deleteAll(Set(reopened.terms))
         precondition(reopened.terms.isEmpty)
         print("PASS vocabulary UTF-8 transfer, merge and bulk delete")

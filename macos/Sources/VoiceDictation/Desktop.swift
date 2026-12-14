@@ -106,11 +106,21 @@ final class Vocabulary {
         terms = FileManager.default.fileExists(atPath:file.path) ? try JSONDecoder().decode([String].self,from:Data(contentsOf:file)) : []
         try Self.validate(terms)
     }
+    // Match Android: reject ISO controls and portable-format delimiters, not Unicode format characters.
+    private static func portable(_ text: String) -> Bool {
+        !text.unicodeScalars.contains {
+            switch $0.value {
+            case 0...31, 127...159, 0x2028, 0x2029, 0x3C, 0x3E: return true
+            default: return false
+            }
+        }
+    }
+    private static let trimSpaces = CharacterSet(charactersIn:"\u{0020}\u{00A0}\u{1680}\u{2000}\u{2001}\u{2002}\u{2003}\u{2004}\u{2005}\u{2006}\u{2007}\u{2008}\u{2009}\u{200A}\u{202F}\u{205F}\u{3000}")
     static func validate(_ terms: [String]) throws {
         var seen = Set<String>()
         guard terms.reduce(0, { $0 + $1.utf8.count }) <= 65536 else { throw CocoaError(.fileWriteOutOfSpace) }
         for term in terms {
-            guard !term.isEmpty, term.rangeOfCharacter(from:.controlCharacters.union(.newlines).union(.init(charactersIn:"<>"))) == nil,
+            guard !term.isEmpty, Self.portable(term),
                   seen.insert(term.precomposedStringWithCanonicalMapping.lowercased()).inserted else { throw CocoaError(.validationMissingMandatoryProperty) }
         }
     }
@@ -129,10 +139,10 @@ final class Vocabulary {
         var keys = Set(terms.map { $0.precomposedStringWithCanonicalMapping.lowercased() })
         var additions: [String] = []
         for entry in incoming {
-            guard entry.rangeOfCharacter(from:.controlCharacters.union(.newlines).union(.init(charactersIn:"<>"))) == nil else {
+            guard Self.portable(entry) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            let term = entry.trimmingCharacters(in:.whitespaces)
+            let term = entry.trimmingCharacters(in:Self.trimSpaces)
             if !term.isEmpty && keys.insert(term.precomposedStringWithCanonicalMapping.lowercased()).inserted {
                 additions.append(term)
             }
