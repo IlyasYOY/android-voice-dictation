@@ -4,6 +4,9 @@ on:
     branches: [codex/qa-vocabulary-preview]
 permissions:
   contents: read
+concurrency:
+  group: vocabulary-preview-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   mac:
     runs-on: macos-26
@@ -42,7 +45,7 @@ jobs:
       - name: Build debug app and preview tests
         working-directory: android
         run: bash ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
-      - name: Start disposable software emulator
+      - name: Start disposable Android emulator
         run: |
           image='system-images;android-30;google_apis;x86_64'
           sdk_bin=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)
@@ -50,7 +53,12 @@ jobs:
           export PATH="$(dirname "$sdk_bin"):$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           "$sdk_bin" --install "$image" </dev/null
           printf 'no\n' | avdmanager create avd -n vocab-preview -k "$image"
-          emulator -avd vocab-preview -no-window -no-audio -no-snapshot -no-boot-anim -accel off -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          emulator -accel-check
+          trap 'tail -n 80 "$RUNNER_TEMP/emulator.log" || true' EXIT
+          emulator -avd vocab-preview -no-window -no-audio -no-snapshot -no-boot-anim -accel on -gpu swiftshader_indirect >"$RUNNER_TEMP/emulator.log" 2>&1 &
           timeout 360 adb wait-for-device
           timeout 360 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
           adb shell input keyevent 82
