@@ -61,7 +61,7 @@ internal fun VocabularyContent(state: VocabularyState, busy: Boolean, issue: Voc
             confirmButton = { TextButton({
                 confirming = null
                 onDeleteAll?.invoke(captured, ::leaveSelection)
-            }, enabled = !busy) { Text(stringResource(R.string.words_delete)) } },
+            }, enabled = !busy, modifier = Modifier.testTag("words_confirm_delete")) { Text(stringResource(R.string.words_delete_selected)) } },
         )
     }
     val submit = {
