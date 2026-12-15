@@ -31,6 +31,41 @@ import org.junit.Test
 class FoldPostureTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun statisticsStaysInTheMainPaneAcrossBookFoldAndCompactWidths() {
+        val width = mutableStateOf(760.dp)
+        val font = mutableFloatStateOf(1f)
+        val origin = mutableStateOf(Offset.Zero)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(.5f, font.floatValue)) { VoiceDictationTheme {
+                Box(Modifier.requiredSize(width.value, 680.dp).onGloballyPositioned { origin.value = it.positionInWindow() }) {
+                    // An off-centre crease, 340 dp from the left, only on the unfolded display.
+                    val x = origin.value.x.toInt() + 170
+                    val y = origin.value.y.toInt()
+                    val fold = if (width.value >= 760.dp) TestFold(Rect(x, y, x, y + 340)) else null
+                    AdaptiveHistoryLayout(fold, drawerVisible = false,
+                        main = { DictationStatisticsScreen(null) {} },
+                        history = { _, _, _, _ -> Box(Modifier.fillMaxSize().testTag("fold_history")) })
+                }
+            } }
+        }
+        fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        fun checkSplit() {
+            val stats = bounds("statistics_screen")
+            assertEquals(bounds("dictation_pane"), stats)
+            assertEquals(170f, stats.width, 1f)
+            assertTrue(bounds("fold_history").left >= stats.right)
+        }
+        checkSplit()
+        compose.runOnIdle { width.value = 400.dp }
+        compose.onNodeWithTag("fold_history").assertDoesNotExist()
+        assertEquals(200f, bounds("statistics_screen").width, 1f)
+        compose.runOnIdle { width.value = 760.dp; font.floatValue = 2f }
+        compose.onNodeWithTag("fold_history").assertDoesNotExist()
+        compose.onNodeWithTag("statistics_screen").assertExists()
+        compose.runOnIdle { font.floatValue = 1f }
+        checkSplit()
+    }
+
     @Test fun verticalPostureChangeAtFixedWindowKeepsPaneAndControlBounds() {
         val width = mutableStateOf(700.dp)
         val font = mutableFloatStateOf(1f)
