@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.*
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
+import androidx.core.view.ViewCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.ilyasyoy.voicedictation.floating.FloatingWindow
@@ -24,7 +25,7 @@ class NativeOverlayPaletteScreenTest {
     private fun shell(command: String) = instrumentation.uiAutomation.executeShellCommand(command).use {
         ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
     }
-    @Test fun sharedNativeOverlayShowsFourPalettesAboveKeyboardOnBothSurfaces() {
+    @Test fun sharedNativeOverlayShowsPalettesAboveKeyboardInBothThemes() {
         shell("mkdir -p /sdcard/Download/vivid-current")
         try {
             shell("settings put global animator_duration_scale 0")
@@ -88,7 +89,8 @@ class NativeOverlayPaletteScreenTest {
                     assertNotNull("A real IME must be visible",imeTop)
                     try {
                         for ((name,visual) in listOf("idle" to CurrentVisual.IDLE,"recording" to CurrentVisual.RECORDING,
-                            "processing" to CurrentVisual.PROCESSING,"error" to CurrentVisual.ERROR)) {
+                            "processing" to CurrentVisual.PROCESSING,"error" to CurrentVisual.ERROR,
+                            "inserted" to CurrentVisual.INSERTED, "settled" to CurrentVisual.IDLE)) {
                             val drawn=java.util.concurrent.CountDownLatch(1)
                             scenario.onActivity { activity ->
                                 val message = activity.getString(when (visual) {
@@ -98,10 +100,16 @@ class NativeOverlayPaletteScreenTest {
                                 })
                                 window.render(checkNotNull(imeTop),false,"",message,
                                     visual==CurrentVisual.RECORDING || visual==CurrentVisual.PROCESSING,false,false,null,
-                                    processing=visual==CurrentVisual.PROCESSING,error=visual==CurrentVisual.ERROR)
+                                    processing=visual==CurrentVisual.PROCESSING,error=visual==CurrentVisual.ERROR,
+                                    inserted=visual==CurrentVisual.INSERTED)
                                 val id=if(visual==CurrentVisual.RECORDING)R.id.floating_stop else R.id.floating_start
                                 val image=checkNotNull(overlay).findViewById<ImageButton>(id)
                                 assertEquals(visual,(image.drawable as CurrentDrawable).visual)
+                                if (visual == CurrentVisual.INSERTED || name == "settled") {
+                                    assertEquals(activity.getString(R.string.floating_start), image.contentDescription.toString())
+                                    val state = if (visual == CurrentVisual.INSERTED) R.string.floating_inserted else R.string.floating_start
+                                    assertEquals(activity.getString(state), ViewCompat.getStateDescription(image).toString())
+                                }
                                 val view=checkNotNull(overlay)
                                 val observer=view.viewTreeObserver
                                 observer.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
@@ -127,6 +135,7 @@ class NativeOverlayPaletteScreenTest {
                                                 x>image.width*.7 && y in (checkNotNull(imeTop)-100) until checkNotNull(imeTop)
                                             CurrentVisual.RECORDING -> hsv[0] in 260f..290f
                                             CurrentVisual.PROCESSING -> hsv[0] in 30f..60f
+                                            CurrentVisual.INSERTED -> hsv[0] in 122f..155f
                                             else -> hsv[0]>345f || hsv[0]<10f
                                         }
                                         if(hue && (visual==CurrentVisual.IDLE || hsv[1]>.35f && hsv[2]>.35f))colored++

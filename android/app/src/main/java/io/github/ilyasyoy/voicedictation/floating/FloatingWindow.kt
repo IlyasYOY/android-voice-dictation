@@ -161,7 +161,7 @@ internal class FloatingWindow(
             insets
         }
     }
-    fun render(imeTop: Int, expanded: Boolean, text: String, message: String, recording: Boolean, canCopy: Boolean, needsSetup: Boolean, notice: String?, processing: Boolean = false, error: Boolean = false, connecting: Boolean = false, historyFull: Boolean = false, levels: io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource = io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource.Silent, keepScreenOn: Boolean = false, editingText: Boolean = false, onDevice: Boolean = false, checkingEdit: Boolean = false, keptUnchanged: Boolean = false, contextAvailable: Boolean = false, contextNotice: Boolean = false) {
+    fun render(imeTop: Int, expanded: Boolean, text: String, message: String, recording: Boolean, canCopy: Boolean, needsSetup: Boolean, notice: String?, processing: Boolean = false, error: Boolean = false, connecting: Boolean = false, historyFull: Boolean = false, levels: io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource = io.github.ilyasyoy.voicedictation.audio.VoiceLevelSource.Silent, keepScreenOn: Boolean = false, editingText: Boolean = false, onDevice: Boolean = false, checkingEdit: Boolean = false, inserted: Boolean = false, contextAvailable: Boolean = false, contextNotice: Boolean = false) {
         this.imeTop = imeTop; active = recording; hasRecovery = canCopy || historyFull; requiresSetup = needsSetup
         // The service survives configuration changes; every reused view must follow the current palette.
         for (view in listOf(heading, status, preview, copyButton, closeButton, setupButton, cancelButton, discardButton, allowContext, skipContext)) view.setTextColor(ink)
@@ -175,7 +175,7 @@ internal class FloatingWindow(
         if (!active) controlsOpen = false
         layoutControls()
         val recoverable = !active && (canCopy || needsSetup || error || message != context.getString(R.string.floating_start))
-        mark.visual = when { processing && connecting -> CurrentVisual.CONNECTING; processing && checkingEdit -> CurrentVisual.CHECKING; processing && editingText -> CurrentVisual.EDITING; processing && onDevice -> CurrentVisual.ON_DEVICE; processing -> CurrentVisual.PROCESSING; active -> CurrentVisual.RECORDING; needsSetup || error -> CurrentVisual.ERROR; keptUnchanged -> CurrentVisual.KEPT_UNCHANGED; historyFull -> CurrentVisual.ATTENTION; recoverable -> CurrentVisual.ATTENTION; else -> CurrentVisual.IDLE }
+        mark.visual = when { processing && connecting -> CurrentVisual.CONNECTING; processing && checkingEdit -> CurrentVisual.CHECKING; processing && editingText -> CurrentVisual.EDITING; processing && onDevice -> CurrentVisual.ON_DEVICE; processing -> CurrentVisual.PROCESSING; active -> CurrentVisual.RECORDING; needsSetup || error -> CurrentVisual.ERROR; inserted -> CurrentVisual.INSERTED; historyFull -> CurrentVisual.ATTENTION; recoverable -> CurrentVisual.ATTENTION; else -> CurrentVisual.IDLE }
         val brackets = contextAvailable && mark.visual == CurrentVisual.IDLE
         mark.hasCursorContext = brackets
         mark.contextInk = if (dark) 0xFFD8B8FF.toInt() else 0xFF533274.toInt()
@@ -185,6 +185,7 @@ internal class FloatingWindow(
         icon.contentDescription = context.getString(if (historyFull && !active) R.string.history_full_bubble else if(!active)R.string.floating_start else if(processing)R.string.current_hold_hint else R.string.current_bubble_hint)
         ViewCompat.setStateDescription(icon, when {
             processing && onDevice -> context.getString(R.string.offline_source_description)
+            mark.visual == CurrentVisual.INSERTED -> context.getString(R.string.floating_inserted)
             brackets -> context.getString(R.string.cursor_context_available)
             else -> message
         })
