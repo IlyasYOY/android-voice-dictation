@@ -402,8 +402,27 @@ final class DictationApp: NSObject, NSApplicationDelegate, ObservableObject, @un
         copy(text)
     }
     private func copyReadyResult() {
-        guard active == nil, setup == nil, !requestingMic, let text = copyReadyText else { return }
+        guard active == nil, setup == nil, !requestingMic, let id = copyID, let text = copyReadyText else { return }
+        guard history?.rows.contains(where: { $0.id == id }) == true else {
+            dismissCopyNotice(for:id)
+            return
+        }
         copy(text, showCheck:true)
+    }
+
+    private func dismissCopyNotice(for id: UUID) {
+        guard copyID == id, dot.phase == .copyReady else { return }
+        copyID = nil
+        clearNotice()
+        dot.hide()
+        objectWillChange.send()
+    }
+
+    func deleteRecording(_ id: UUID) throws {
+        try history?.delete(id)
+        expanded.remove(id)
+        dismissCopyNotice(for:id)
+        rebuildMenu()
     }
     func copy(_ text: String, showCheck: Bool = false) {
         let board = check?.pasteboard ?? .general

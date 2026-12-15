@@ -117,7 +117,7 @@ struct HistoryCard: View {
         alert.addButton(withTitle:tr("Удалить","Delete"))
         guard alert.runModal() == .alertSecondButtonReturn, !busy else { return }
         app.playback.stop()
-        do { try app.history?.delete(entry.id); app.expanded.remove(entry.id); app.rebuildMenu() }
+        do { try app.deleteRecording(entry.id) }
         catch { app.flash(tr("Не удалось удалить запись","Could not delete recording")) }
     }
     func version(_ title:String,_ text:String) -> some View {
