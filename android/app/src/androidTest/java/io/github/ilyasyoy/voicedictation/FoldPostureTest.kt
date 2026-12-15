@@ -32,6 +32,7 @@ class FoldPostureTest {
     @get:Rule val compose = createComposeRule()
 
     @Test fun statisticsStaysInTheMainPaneAcrossBookFoldAndCompactWidths() {
+        var statistics by mutableStateOf(true)
         val width = mutableStateOf(760.dp)
         val font = mutableFloatStateOf(1f)
         val origin = mutableStateOf(Offset.Zero)
@@ -43,12 +44,24 @@ class FoldPostureTest {
                     val y = origin.value.y.toInt()
                     val fold = if (width.value >= 760.dp) TestFold(Rect(x, y, x, y + 340)) else null
                     AdaptiveHistoryLayout(fold, drawerVisible = false,
-                        main = { DictationStatisticsScreen(null) {} },
+                        main = {
+                            if (statistics) DictationStatisticsScreen(null, MainPaneHeaderPadding) {}
+                            else DictationScreen(DictationState(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+                        },
                         history = { _, _, _, _ -> Box(Modifier.fillMaxSize().testTag("fold_history")) })
                 }
             } }
         }
         fun bounds(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        fun checkHeader() {
+            val back = bounds("close_statistics")
+            val title = bounds("pane_title")
+            compose.runOnIdle { statistics = false }
+            compose.onNodeWithTag("open_settings").performClick()
+            assertEquals(back, bounds("close_settings"))
+            assertEquals(title.topLeft, bounds("pane_title").topLeft)
+            compose.runOnIdle { statistics = true }
+        }
         fun checkSplit() {
             val stats = bounds("statistics_screen")
             assertEquals(bounds("dictation_pane"), stats)
@@ -56,9 +69,11 @@ class FoldPostureTest {
             assertTrue(bounds("fold_history").left >= stats.right)
         }
         checkSplit()
+        checkHeader()
         compose.runOnIdle { width.value = 400.dp }
         compose.onNodeWithTag("fold_history").assertDoesNotExist()
         assertEquals(200f, bounds("statistics_screen").width, 1f)
+        checkHeader()
         compose.runOnIdle { width.value = 760.dp; font.floatValue = 2f }
         compose.onNodeWithTag("fold_history").assertDoesNotExist()
         compose.onNodeWithTag("statistics_screen").assertExists()

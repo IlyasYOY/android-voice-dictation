@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
                     val records = recovery.records
                     val readable = recovery.capacity.readable && !recovery.storageProblem
                     val statistics = remember(records, readable) { if (readable) dictationStatistics(records) else null }
-                    DictationStatisticsScreen(statistics) { statsOpen = false }
+                    DictationStatisticsScreen(statistics, MainPaneHeaderPadding) { statsOpen = false }
                 } else if (showSetup) SetupScreen(setupUi, state, draft, setupGrants, pasteProblem, navigationProblem,
                     microphoneSettings(), notificationSettings(), recovery.savedCount,
                     onKey = { pasteProblem = false; model.editSetupKey(it) }, onPaste = { pasteSetupKey(false) },

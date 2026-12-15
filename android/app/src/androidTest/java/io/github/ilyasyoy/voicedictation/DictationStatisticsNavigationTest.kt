@@ -30,10 +30,14 @@ class DictationStatisticsNavigationTest {
                 fun bounds(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
                 compose.onNodeWithTag("open_settings").performClick()
                 val main = bounds("dictation_pane")
+                val back = bounds("close_settings")
+                val title = bounds("pane_title")
                 val history = compose.onAllNodesWithTag("history_pane").fetchSemanticsNodes().singleOrNull()?.boundsInRoot
                 compose.onNodeWithTag("close_settings").performClick()
                 compose.onNodeWithTag("open_statistics").assertIsDisplayed().performClick()
                 assertEquals(main, bounds("statistics_screen"))
+                assertEquals(back, bounds("close_statistics"))
+                assertEquals(title.topLeft, bounds("pane_title").topLeft)
                 compose.onNodeWithTag("history_drawer").assertDoesNotExist()
                 compose.onAllNodesWithTag("history_content").assertCountEquals(if (history == null) 0 else 1)
                 if (history != null) assertEquals(history, bounds("history_pane"))
