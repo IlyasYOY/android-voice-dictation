@@ -24,16 +24,21 @@ internal object SoftCurrentPalette {
     val OnDeviceLayers = intArrayOf(0xFF348D7A.toInt(), 0xFF449D8A.toInt(), 0xFF58AE9B.toInt(),
         0xFF6CBCAB.toInt(), 0xFF84CFC0.toInt(), 0xFF9ADCCE.toInt())
 
+    val InsertedLayers = intArrayOf(0xFF209851.toInt(), 0xFF1DA75C.toInt(), 0xFF2BB96A.toInt(),
+        0xFF42CB7E.toInt(), 0xFF5DD893.toInt(), 0xFF77E5A7.toInt())
+
     fun layers(visual: CurrentVisual): IntArray = when (visual) {
         CurrentVisual.RECORDING -> Layers
-        CurrentVisual.CONNECTING, CurrentVisual.PROCESSING, CurrentVisual.CHECKING, CurrentVisual.EDITING, CurrentVisual.KEPT_UNCHANGED -> ProcessingLayers
+        CurrentVisual.CONNECTING, CurrentVisual.PROCESSING, CurrentVisual.CHECKING, CurrentVisual.EDITING -> ProcessingLayers
+        CurrentVisual.INSERTED -> InsertedLayers
         CurrentVisual.ON_DEVICE -> OnDeviceLayers
         CurrentVisual.ERROR -> ErrorLayers
         else -> NeutralLayers
     }
     fun ink(visual: CurrentVisual): Int = when (visual) {
         CurrentVisual.RECORDING -> 0xFF281043.toInt()
-        CurrentVisual.CONNECTING, CurrentVisual.PROCESSING, CurrentVisual.CHECKING, CurrentVisual.EDITING, CurrentVisual.KEPT_UNCHANGED -> 0xFF493000.toInt()
+        CurrentVisual.CONNECTING, CurrentVisual.PROCESSING, CurrentVisual.CHECKING, CurrentVisual.EDITING -> 0xFF493000.toInt()
+        CurrentVisual.INSERTED -> 0xFF083B23.toInt()
         CurrentVisual.ON_DEVICE -> 0xFF153932.toInt()
         CurrentVisual.ERROR -> 0xFF4B0713.toInt()
         else -> 0xFF403B49.toInt()

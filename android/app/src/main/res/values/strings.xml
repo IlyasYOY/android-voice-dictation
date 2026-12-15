@@ -82,6 +82,7 @@
   <string name="floating_focus_changed">Editor or caret changed. Recording cancelled; Copy received text yourself.</string>
   <string name="floating_need_permission">Microphone and visible recording notification permissions are required. Open setup, then tap the circle again.</string>
   <string name="floating_start_blocked">Android blocked the microphone service. Open setup or use in-app dictation. No recording started.</string>
+  <string name="floating_inserted">Text inserted</string>
   <string name="floating_cancelled">Cancelled. Nothing inserted; received text can be copied.</string>
   <string name="floating_copy_fallback">This editor, selection or Android version cannot be inserted into safely. Nothing inserted. Copy and paste yourself.</string>
   <string name="floating_unconfirmed">Insertion could not be confirmed. Check the field before using Copy; it may already contain the text. No retry or Send was performed.</string>
