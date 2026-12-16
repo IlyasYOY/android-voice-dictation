@@ -215,7 +215,10 @@ struct HistoryCard: View {
                     Text(visible).font(.body).lineSpacing(3).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 }
                 HStack {
-                    Button { app.copy(visible) } label: { Label(tr("Скопировать","Copy"),systemImage:"doc.on.doc") }
+                    let copy = Button { app.copy(visible) } label: { Label(tr("Скопировать","Copy"),systemImage:"doc.on.doc") }
+                    if let probe = app.check?.historyProbe {
+                        copy.buttonStyle(HistoryProbe.CopyStyle(probe:probe))
+                    } else { copy }
                     Menu { actions } label: { Image(systemName:"arrow.clockwise") }
                         .fixedSize().disabled(busy).accessibilityLabel(tr("Повторить","Retry"))
                     Spacer()
@@ -234,6 +237,9 @@ struct HistoryCard: View {
                 }
             }
         }.padding(16).background(colors == .dark ? Color(red:48/255,green:42/255,blue:61/255) : Color(red:245/255,green:241/255,blue:250/255),in:RoundedRectangle(cornerRadius:18))
+        .background {
+            if expanded, let probe = app.check?.historyProbe { HistoryProbe.Marker(probe:probe) }
+        }
     }
 }
 
