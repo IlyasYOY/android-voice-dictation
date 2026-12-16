@@ -102,6 +102,24 @@ final class HistoryProbe {
     guard let field = editor(host), let scroll = probe.card?.enclosingScrollView else {
         preconditionFailure("Missing expanded history editor")
     }
+    // AppKit may reserve space for the outer scrollbar on a later layout pass.
+    // Establish the baseline only once the viewport and its contents agree across passes.
+    func settleLayout() {
+        func sizes() -> [NSSize] {
+            [scroll.contentView.bounds.size, probe.card?.frame.size ?? .zero, field.frame.size]
+        }
+        var previous = sizes()
+        var stable = 0
+        for _ in 0..<20 {
+            settle(0.1)
+            let current = sizes()
+            stable = current == previous ? stable + 1 : 0
+            if stable == 3 { return }
+            previous = current
+        }
+        preconditionFailure("History layout did not stabilize")
+    }
+    settleLayout()
     let opened = measure("opened")
     window.makeFirstResponder(field)
     field.setSelectedRange(NSRange(location:3,length:6))
@@ -119,7 +137,7 @@ final class HistoryProbe {
     }
     verifyCopy("menu", expected:edits) { menu.performActionForItem(at:index) }
     window.setContentSize(NSSize(width:700,height:480))
-    settle()
+    settleLayout()
     let wide = measure("wide")
     precondition(wide.field.width > narrow.field.width && wide.field.height < narrow.field.height)
     precondition(wide.selection == narrow.selection)
@@ -130,21 +148,21 @@ final class HistoryProbe {
     precondition(store.rows.first?.manual == edits + tail && field.frame.height > wide.field.height)
     field.setSelectedRange(NSRange(location:(edits as NSString).length,length:(tail as NSString).length))
     field.deleteBackward(nil)
-    settle()
+    settleLayout()
     precondition(store.rows.first?.manual == edits && field.frame.height == wide.field.height)
 
     // Clearing the full draft must leave a usable, empty editor on the Edits tab.
     field.selectAll(nil)
     field.deleteBackward(nil)
-    settle()
+    settleLayout()
     precondition(store.rows.first?.manual == "" && field.string.isEmpty)
     precondition(field.window === window && field.isEditable && field.frame.height == 90)
     field.insertText(edits, replacementRange:NSRange(location:0,length:0))
-    settle()
+    settleLayout()
     precondition(store.rows.first?.manual == edits)
     precondition(measure("restored").field == wide.field)
     window.setContentSize(NSSize(width:460,height:480))
-    settle()
+    settleLayout()
     precondition(measure("narrow again").field == narrow.field)
 
     // The card follows the selected version. The native menu always follows the saved result.
