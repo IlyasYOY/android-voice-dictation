@@ -5,11 +5,14 @@ import SwiftUI
 final class HistoryProbe {
     weak var card: NSView?
     var press: (() -> Void)?
+    var version: Binding<Int?>?
     struct Marker: NSViewRepresentable {
         let probe: HistoryProbe
+        let version: Binding<Int?>
         func makeNSView(context: Context) -> NSView {
             let view = NSView()
             probe.card = view
+            probe.version = version
             return view
         }
         func updateNSView(_ view: NSView, context: Context) {}
@@ -31,6 +34,7 @@ final class HistoryProbe {
     check.historyProbe = probe
     defer {
         probe.press = nil
+        probe.version = nil
         check.pasteboard.releaseGlobally()
         check.defaults.removePersistentDomain(forName:check.suite)
         try? FileManager.default.removeItem(at:check.output)
@@ -60,36 +64,85 @@ final class HistoryProbe {
         for child in root.subviews { if let found = editor(child) { return found } }
         return nil
     }
-    func measure(_ stage:String) {
-        guard let card = probe.card, let scroll = card.enclosingScrollView, let view = editor(host) else {
-            preconditionFailure("Missing expanded card, outer list or editor at \(stage)")
+    struct Layout: Equatable {
+        let field: NSSize
+        let card: NSSize
+        let list: NSPoint
+        let selection: NSRange
+    }
+    func measure(_ stage:String) -> Layout {
+        guard let card = probe.card, let scroll = card.enclosingScrollView, let view = editor(host),
+              let manager = view.layoutManager, let box = view.textContainer else {
+            preconditionFailure("Missing expanded card, list or editor at \(stage)")
         }
-        let field = view.enclosingScrollView === scroll ? view as NSView : view.enclosingScrollView! as NSView
-        print("History \(stage) field=\(field.frame.size) card=\(card.frame.size) list=\(scroll.contentView.bounds.origin)")
+        manager.ensureLayout(for:box)
+        let bottom = max(manager.usedRect(for:box).maxY, manager.extraLineFragmentRect.maxY)
+        let layout = Layout(field:view.frame.size, card:card.frame.size, list:scroll.contentView.bounds.origin,
+                            selection:view.selectedRange())
+        print("History \(stage) \(layout) textBottom=\(bottom)")
+        fflush(stdout)
+        precondition(view.enclosingScrollView === scroll && card.frame.height > view.frame.height)
+        precondition(view.frame.height >= bottom + 2 * view.textContainerInset.height - 1)
+        return layout
+    }
+    func verifyCopy(_ source:String, expected:String, action:() -> Void) {
+        let before = measure(source + " before")
+        check.pasteboard.clearContents()
+        action()
+        settle()
+        precondition(check.pasteboard.string(forType:.string) == expected && app.dot.phase == .notice)
+        let revision = check.pasteboard.changeCount
+        precondition(measure(source + " during") == before)
+        settle(3.5)
+        precondition(app.dot.phase == .idle && check.pasteboard.changeCount == revision)
+        precondition(measure(source + " after") == before)
     }
     settle()
-    measure("before")
-    guard let press = probe.press else { preconditionFailure("Missing card Copy") }
-    press()
+    guard let field = editor(host), let scroll = probe.card?.enclosingScrollView else {
+        preconditionFailure("Missing expanded history editor")
+    }
+    let opened = measure("opened")
+    window.makeFirstResponder(field)
+    field.setSelectedRange(NSRange(location:3,length:6))
+    scroll.contentView.scroll(to:NSPoint(x:0,y:32))
+    scroll.reflectScrolledClipView(scroll.contentView)
     settle()
-    measure("card during")
-    precondition(check.pasteboard.string(forType:.string) == edits && app.dot.phase == .notice)
-    settle(3.4)
-    measure("card after")
-    precondition(app.dot.phase == .idle)
+    let narrow = measure("narrow")
+    precondition(narrow.field == opened.field && narrow.card == opened.card)
+    precondition(narrow.list.y > 0 && narrow.selection.length == 6)
+    guard let press = probe.press else { preconditionFailure("Missing card Copy") }
+    verifyCopy("card", expected:edits, action:press)
     let menu = app.actions?.items.compactMap { $0.submenu }.flatMap { $0.items }.compactMap { $0.submenu }.first
     guard let menu, let index = menu.items.firstIndex(where:{ $0.title == tr("Скопировать текст","Copy text") }) else {
         preconditionFailure("Missing history menu Copy")
     }
-    check.pasteboard.clearContents()
-    menu.performActionForItem(at:index)
-    settle()
-    measure("menu during")
-    precondition(check.pasteboard.string(forType:.string) == edits && app.dot.phase == .notice)
-    settle(3.4)
-    measure("menu after")
-    precondition(app.dot.phase == .idle)
+    verifyCopy("menu", expected:edits) { menu.performActionForItem(at:index) }
     window.setContentSize(NSSize(width:700,height:480))
     settle()
-    measure("resized")
+    let wide = measure("wide")
+    precondition(wide.field.width > narrow.field.width && wide.field.height < narrow.field.height)
+    precondition(wide.selection == narrow.selection)
+    // An edit must reflow in place, including a blank final line and a tall change in height.
+    let tail = String(repeating:"\nOne more line", count:8) + "\n"
+    field.insertText(tail, replacementRange:NSRange(location:(edits as NSString).length,length:0))
+    settle()
+    precondition(store.rows.first?.manual == edits + tail && field.frame.height > wide.field.height)
+    field.setSelectedRange(NSRange(location:(edits as NSString).length,length:(tail as NSString).length))
+    field.deleteBackward(nil)
+    settle()
+    precondition(store.rows.first?.manual == edits && field.frame.height == wide.field.height)
+
+    // The card follows the selected version. The native menu always follows the saved result.
+    probe.version?.wrappedValue = 0
+    settle()
+    check.pasteboard.clearContents()
+    probe.press?()
+    settle()
+    precondition(check.pasteboard.string(forType:.string) == row.text)
+    menu.performActionForItem(at:index)
+    settle()
+    precondition(check.pasteboard.string(forType:.string) == edits)
+    app.clearNotice()
+    app.dot.hide()
+    print("PASS history editor wrapping, editing and independent copy sources")
 }

@@ -206,11 +206,11 @@ struct HistoryCard: View {
                     Text(tr("Правки","Edits")).tag(2)
                 }.pickerStyle(.segmented).labelsHidden()
                 if selected == 2 {
-                    TextEditor(text:Binding(get:{app.unsaved?.id == entry.id ? app.unsaved?.manual ?? visible : visible},set:{ value in
+                    HistoryEditor(text:Binding(get:{app.unsaved?.id == entry.id ? app.unsaved?.manual ?? visible : visible},set:{ value in
                         var copy = entry
                         copy.manual = value
                         app.persist(copy)
-                    })).font(.body).frame(minHeight:90).disabled(busy).accessibilityLabel(tr("Мои правки","My changes"))
+                    })).frame(maxWidth:.infinity).disabled(busy).accessibilityLabel(tr("Мои правки","My changes"))
                 } else {
                     Text(visible).font(.body).lineSpacing(3).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 }
@@ -238,7 +238,7 @@ struct HistoryCard: View {
             }
         }.padding(16).background(colors == .dark ? Color(red:48/255,green:42/255,blue:61/255) : Color(red:245/255,green:241/255,blue:250/255),in:RoundedRectangle(cornerRadius:18))
         .background {
-            if expanded, let probe = app.check?.historyProbe { HistoryProbe.Marker(probe:probe) }
+            if expanded, let probe = app.check?.historyProbe { HistoryProbe.Marker(probe:probe, version:$selection.index) }
         }
     }
 }
