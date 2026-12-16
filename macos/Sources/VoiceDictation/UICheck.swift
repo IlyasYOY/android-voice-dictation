@@ -14,6 +14,7 @@ final class UICheck {
     let defaults: UserDefaults
     let suite: String
     let pasteboard = NSPasteboard.withUniqueName()
+    var historyProbe: HistoryProbe?
     var storage: URL { output.appendingPathComponent("history") }
     var transport: Cloud.Transport?
     var sample = "en"
@@ -35,7 +36,7 @@ final class UICheck {
         return try UICheck(fixtures: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]),
                            id: id, restart: ["restart","quick-restart"].contains(args[5]))
     }
-    private init(fixtures: URL, output: URL, id: UUID, restart: Bool) throws {
+    init(fixtures: URL, output: URL, id: UUID, restart: Bool) throws {
         self.fixtures = fixtures
         self.output = output.appendingPathComponent(id.uuidString)
         self.restart = restart
