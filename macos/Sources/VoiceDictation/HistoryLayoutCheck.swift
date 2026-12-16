@@ -76,6 +76,7 @@ final class HistoryProbe {
             preconditionFailure("Missing expanded card, list or editor at \(stage)")
         }
         manager.ensureLayout(for:box)
+        precondition(manager.extraLineFragmentRect.height > 0, "Missing final insertion line")
         let bottom = max(manager.usedRect(for:box).maxY, manager.extraLineFragmentRect.maxY)
         let layout = Layout(field:view.frame.size, card:card.frame.size, list:scroll.contentView.bounds.origin,
                             selection:view.selectedRange())
@@ -131,6 +132,20 @@ final class HistoryProbe {
     field.deleteBackward(nil)
     settle()
     precondition(store.rows.first?.manual == edits && field.frame.height == wide.field.height)
+
+    // Clearing the full draft must leave a usable, empty editor on the Edits tab.
+    field.selectAll(nil)
+    field.deleteBackward(nil)
+    settle()
+    precondition(store.rows.first?.manual == "" && field.string.isEmpty)
+    precondition(field.window === window && field.isEditable && field.frame.height == 90)
+    field.insertText(edits, replacementRange:NSRange(location:0,length:0))
+    settle()
+    precondition(store.rows.first?.manual == edits)
+    precondition(measure("restored").field == wide.field)
+    window.setContentSize(NSSize(width:460,height:480))
+    settle()
+    precondition(measure("narrow again").field == narrow.field)
 
     // The card follows the selected version. The native menu always follows the saved result.
     probe.version?.wrappedValue = 0
