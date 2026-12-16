@@ -35,6 +35,19 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import io.github.ilyasyoy.voicedictation.R
 
+internal val MainPaneWidth = 640.dp
+internal val MainPaneHeaderPadding = PaddingValues(start = 24.dp, top = 16.dp, end = 24.dp)
+
+@Composable
+internal fun PaneBackHeader(title: String, backTag: String, modifier: Modifier = Modifier, onBack: () -> Unit) {
+    val back = stringResource(R.string.current_back)
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onBack, Modifier.testTag(backTag).semantics { contentDescription = back }) { BackGlyph() }
+        Text(title, Modifier.weight(1f).testTag("pane_title"),
+            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 @Composable
 fun DictationScreen(
     state: DictationState, onKey: (String) -> Unit, onRecord: () -> Unit, onStop: () -> Unit,
@@ -95,20 +108,18 @@ fun DictationScreen(
     }) { insets ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(insets).imePadding(), contentAlignment = Alignment.TopCenter) {
             val controlSize = minOf(228.dp, maxWidth - 48.dp, maxHeight * .40f).coerceAtLeast(112.dp)
-            Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(scroll)
-                .padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            Column(Modifier.widthIn(max = MainPaneWidth).fillMaxWidth().verticalScroll(scroll)
+                .padding(MainPaneHeaderPadding).padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 val settingsLabel = stringResource(R.string.current_settings)
-                val backLabel = stringResource(R.string.current_back)
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (settingsOpen) IconButton({ settingsOpen = false }, Modifier.testTag("close_settings").semantics { contentDescription = backLabel }) { BackGlyph() }
-                    if (settingsOpen) Text(stringResource(R.string.current_settings),
-                        Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                    if (!settingsOpen && onStatistics != null) StatisticsButton(!state.audioBusy) {
+                if (settingsOpen) {
+                    PaneBackHeader(settingsLabel, "close_settings") { settingsOpen = false }
+                } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (onStatistics != null) StatisticsButton(!state.audioBusy) {
                         focus.clearFocus(); keyboard?.hide(); onStatistics()
                     }
-                    if (!settingsOpen) Spacer(Modifier.weight(1f))
-                    if (!settingsOpen) IconButton({ settingsOpen = true }, Modifier.testTag("open_settings").semantics { contentDescription = settingsLabel }, enabled = !state.audioBusy) {
+                    Spacer(Modifier.weight(1f))
+                    IconButton({ settingsOpen = true }, Modifier.testTag("open_settings").semantics { contentDescription = settingsLabel }, enabled = !state.audioBusy) {
                         val color = MaterialTheme.colorScheme.onSurface
                         Canvas(Modifier.size(24.dp)) {
                             drawCircle(color, size.minDimension*.29f, style = Stroke(2.dp.toPx()))

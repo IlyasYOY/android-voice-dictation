@@ -111,22 +111,22 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(state.audioBusy) { if (state.audioBusy) historyOpen = false }
                 val recovery by RecordingRecovery.processOwned.state.collectAsStateWithLifecycle()
                 BackHandler(state.audioBusy || state.canRetry) { model.cancel() }
-                val showSetup = setupUi.step != null && !state.audioBusy && !historyOpen
+                val showSetup = !statsOpen && setupUi.step != null && !state.audioBusy && !historyOpen
                 BackHandler(showSetup) { deferSetup() }
                 LaunchedEffect(showSetup) { if (showSetup) historyController.background() }
                 BackHandler(statsOpen) { statsOpen = false }
-                if (statsOpen) {
-                    val records = recovery.records
-                    val readable = recovery.capacity.readable && !recovery.storageProblem
-                    val statistics = remember(records, readable) { if (readable) dictationStatistics(records) else null }
-                    DictationStatisticsScreen(statistics) { statsOpen = false }
-                } else AdaptiveHistoryLayout(foldingFeature, historyEnabled = !showSetup,
-                    drawerOpen = historyOpen, drawerEnabled = !state.audioBusy, drawerVisible = !settingsOpen,
+                AdaptiveHistoryLayout(foldingFeature, historyEnabled = !showSetup,
+                    drawerOpen = historyOpen, drawerEnabled = !state.audioBusy, drawerVisible = !settingsOpen && !statsOpen,
                     drawerCount = recovery.savedCount, onDrawerReveal = ::retainRetryRecording,
                     onDrawerExpanded = { historyOpen = true }, onDrawerCollapsed = {
                         historyOpen = false; historyUi.closeTransient(); historyController.background(); model.refreshDraft()
                     }, main = { _ ->
-                if (showSetup) SetupScreen(setupUi, state, draft, setupGrants, pasteProblem, navigationProblem,
+                if (statsOpen) {
+                    val records = recovery.records
+                    val readable = recovery.capacity.readable && !recovery.storageProblem
+                    val statistics = remember(records, readable) { if (readable) dictationStatistics(records) else null }
+                    DictationStatisticsScreen(statistics, MainPaneHeaderPadding) { statsOpen = false }
+                } else if (showSetup) SetupScreen(setupUi, state, draft, setupGrants, pasteProblem, navigationProblem,
                     microphoneSettings(), notificationSettings(), recovery.savedCount,
                     onKey = { pasteProblem = false; model.editSetupKey(it) }, onPaste = { pasteSetupKey(false) },
                     onBrowser = { navigateSetup(SetupAction.KEY_PAGE) }, onPrimary = ::setupPrimary,
@@ -167,7 +167,7 @@ class MainActivity : ComponentActivity() {
                     vocabularyFileActions = vocabularyFileActions,
                     sheetRegion = region, windowWidth = windowWidth, windowHeight = windowHeight,
                     onRecordsChanged = model::refreshDraft,
-                    onOfflineSettings = { historyOpen = false; offlineSettingsRequest++ },
+                    onOfflineSettings = { statsOpen = false; historyOpen = false; offlineSettingsRequest++ },
                     draft = HistoryDraft(state.text, model.draftSourceId(), state.text.isNotBlank() || model.draftSourceId() != null || state.phase == io.github.ilyasyoy.voicedictation.session.Phase.RESULT),
                     draftProblem = state.problem == io.github.ilyasyoy.voicedictation.session.Problem.LOCAL_STORAGE,
                     onDraftEdit = if (state.busy) null else model::edit,

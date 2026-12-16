@@ -37,16 +37,16 @@ internal fun StatisticsButton(enabled: Boolean, onOpen: () -> Unit) {
 }
 
 @Composable
-internal fun DictationStatisticsScreen(stats: DictationStatistics?, onBack: () -> Unit) {
+internal fun DictationStatisticsScreen(stats: DictationStatistics?, onBack: () -> Unit) =
+    DictationStatisticsScreen(stats, PaddingValues(horizontal = 12.dp), onBack)
+
+@Composable
+internal fun DictationStatisticsScreen(stats: DictationStatistics?, headerPadding: PaddingValues, onBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val back = stringResource(R.string.current_back)
     Surface(Modifier.fillMaxSize().testTag("statistics_screen")) {
         Column(Modifier.safeDrawingPadding().fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onBack, Modifier.testTag("close_statistics").semantics { contentDescription = back }) { BackGlyph() }
-                Text(stringResource(R.string.stats_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-            }
+            PaneBackHeader(stringResource(R.string.stats_title), "close_statistics",
+                Modifier.widthIn(max = MainPaneWidth).padding(headerPadding), onBack)
             Column(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (stats == null) {

@@ -4,6 +4,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,6 +16,7 @@ import io.github.ilyasyoy.voicedictation.data.RecognitionTimingSource
 import io.github.ilyasyoy.voicedictation.data.StageTime
 import io.github.ilyasyoy.voicedictation.ui.DictationStatisticsScreen
 import io.github.ilyasyoy.voicedictation.ui.theme.VoiceDictationTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -24,11 +26,27 @@ class DictationStatisticsNavigationTest {
     @Test fun opensFromMainAndBackReturnsToSettingsEntryPoint() {
         MainActivity.testSkipOnboarding = true
         try {
-            ActivityScenario.launch(MainActivity::class.java).use {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                fun bounds(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                compose.onNodeWithTag("open_settings").performClick()
+                val main = bounds("dictation_pane")
+                val back = bounds("close_settings")
+                val title = bounds("pane_title")
+                val history = compose.onAllNodesWithTag("history_pane").fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+                compose.onNodeWithTag("close_settings").performClick()
                 compose.onNodeWithTag("open_statistics").assertIsDisplayed().performClick()
-                compose.onNodeWithTag("statistics_screen").assertIsDisplayed()
+                assertEquals(main, bounds("statistics_screen"))
+                assertEquals(back, bounds("close_statistics"))
+                assertEquals(title.topLeft, bounds("pane_title").topLeft)
+                compose.onNodeWithTag("history_drawer").assertDoesNotExist()
+                compose.onAllNodesWithTag("history_content").assertCountEquals(if (history == null) 0 else 1)
+                if (history != null) assertEquals(history, bounds("history_pane"))
                 compose.onNodeWithTag("close_statistics").performClick()
                 compose.onNodeWithTag("open_settings").assertIsDisplayed()
+                compose.onNodeWithTag("open_statistics").performClick()
+                scenario.recreate()
+                assertEquals(main, bounds("statistics_screen"))
+                scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                 compose.onNodeWithTag("open_statistics").assertIsDisplayed()
             }
         } finally {
